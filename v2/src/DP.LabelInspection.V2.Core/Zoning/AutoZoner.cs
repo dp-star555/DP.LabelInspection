@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Imaging;
+using DP.LabelInspection.V2.Recipes;
+using DP.LabelInspection.V2.Results;
+using DP.LabelInspection.V2.Zones;
+
+namespace DP.LabelInspection.V2.Zoning;
+
+/// <summary>
+/// 自动分区。处理顺序即冲突优先级：可译码的码 → 不可译码的一维码候选 → 文字行 → 图形 → 杂墨。
+/// 每一步把已认领的像素从墨迹图中清除，因此同一块墨迹只属于一个区域（条码下方的人读文字除外，
+/// 它是独立的文字区，再通过 HRI 关联交叉校验）。
+/// exclusions（人工区域、忽略区）内的墨迹不参与自动分区。
+/// </summary>
+public sealed class AutoZoner
+{
+    public AutoZoningResult Propose(
+        GrayImage image,
+        IReadOnlyList<ImageRect> exclusions,
+        AutoZoningOptions options,
+        InspectionEngines engines,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = new AutoZoningResult();
+        int window = Math.Clamp(Math.Min(image.Width, image.Height) / 12, 15, 151);
+        BinaryMask ink = Thresholding.Sauvola(image, window);
+        foreach (ImageRect ex in exclusions)
+        {
+            ink.Clear(ex.Inflate(2, 2));
+        }
+
+        var counters = new Dictionary<EZoneKind, int>();
+        string NextId(EZoneKind k)
+        {
+            counters.TryGetValue(k, out int n);
+            counters[k] = ++n;
+            string tag = k switch
+            {
+                EZoneKind.Barcode1D => "1d",
+                EZoneKind.QrCode => "qr",
+                EZoneKind.DataMatrix => "dm",
+                EZoneKind.Text => "text",
+                EZoneKind.Graphic => "graphic",
+                _ => "obj",
+            };
+            return $"auto-{tag}-{n}";
+        }
+
+        Zone MakeZone(EZoneKind kind, ImageRect rect)
+        {
+            var z = new Zone
+            {
+                Id = NextId(kind),
+                Kind = kind,
+                Rect = rect.ClampTo(image.Width, image.Height),
+                Origin = EZoneOrigin.Auto,
+                Tasks = kind == EZoneKind.Graphic
+                    ? EZoneTasks.Grade
+                    : options.GradeAutoZones ? EZoneTasks.All : EZoneTasks.Recognize,
+            };
+            z.Name = z.Id;
+            z.Options.MinGrade = options.DefaultMinGrade;
+            return z;
+        }
+
+        // 1. 可译码的码（整图多码读取）。
+        if (engines.BarcodeReader != null)
+        {
+            IReadOnlyList<BarcodeReading> readings = engines.BarcodeReader.Read(image, EZoneKind.Auto, cancellationToken);
+            foreach (BarcodeReading reading in readings)
+            {
+                if (exclusions.Any(e => reading.Bounds.CoveredBy(e) > 0.5))
+                {
+                    continue;
+                }
+
+                EZoneKind kind = reading.Symbology.ToZoneKind();
+                if (kind == EZoneKind.Auto)
+                {
+                    kind = EZoneKind.DataMatrix;
+                }
+
+                ImageRect bounds = RefineToInk(ink, reading.Bounds);
+                if (result.Zones.Any(z => z.Rect.IoU(bounds) > 0.5))
+                {
+                    continue;
+                }
+
+                Zone zone = MakeZone(kind, bounds);
+                zone.Options.Symbology = reading.Symbology;
+                result.Zones.Add(zone);
+                result.Readings[zone.Id] = reading;
+                ink.Clear(bounds.Inflate(1, 1));
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 2. 不可译码的一维码候选。
+        List<Blob> blobs = ConnectedComponents.Find(ink, Math.Max(1, options.NoiseArea));
+        foreach (ImageRect bars in BarClusterFinder.Find(blobs))
+        {
+            if (result.Zones.Any(z => z.Rect.Intersect(bars).Area > 0))
+            {
+                continue;
+            }
+
+            Zone zone = MakeZone(EZoneKind.Barcode1D, bars.Inflate(2, 2));
+            result.Zones.Add(zone);
+            ink.Clear(zone.Rect);
+        }
+
+        blobs = ConnectedComponents.Find(ink, Math.Max(1, options.NoiseArea));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 3. 文字行 / 图形。
+        var textHeights = blobs.Where(b => b.Bounds.Height >= options.MinTextHeight).Select(b => (double)b.Bounds.Height).ToArray();
+        double charH = textHeights.Length > 0 ? ImageOps.Median(textHeights) : options.MinTextHeight;
+        double medianArea = blobs.Count > 0 ? ImageOps.Median(blobs.Select(b => (double)b.Area).ToArray()) : 0;
+        var claimed = new List<ImageRect>();
+        if (engines.TextDetector != null)
+        {
+            foreach (DetectedText dt in engines.TextDetector.Detect(image, cancellationToken))
+            {
+                if (exclusions.Any(e => dt.Rect.CoveredBy(e) > 0.5) || result.Zones.Any(z => dt.Rect.CoveredBy(z.Rect) > 0.5))
+                {
+                    continue;
+                }
+
+                result.Zones.Add(MakeZone(EZoneKind.Text, dt.Rect));
+                claimed.Add(dt.Rect);
+            }
+        }
+
+        int gap = Math.Max(3, (int)Math.Round(charH * options.WordGapFactor));
+        BinaryMask merged = Morphology.Dilate(ink, gap, 1);
+        List<Blob> lines = ConnectedComponents.Find(merged, 1, out int[] lineLabels);
+        foreach (Blob line in lines)
+        {
+            // 线框按原墨迹收紧（去掉膨胀带来的外扩）。
+            List<Blob> members = blobs.Where(b => line.Bounds.Contains(b.Bounds) && lineLabels[(int)b.CentroidY * ink.Width + (int)b.CentroidX] == line.Label).ToList();
+            if (members.Count == 0)
+            {
+                members = blobs.Where(b => line.Bounds.Contains(b.Bounds)).ToList();
+            }
+
+            if (members.Count == 0)
+            {
+                continue;
+            }
+
+            ImageRect r = members[0].Bounds;
+            int area = 0;
+            foreach (Blob b in members)
+            {
+                r = r.Union(b.Bounds);
+                area += b.Area;
+            }
+
+            if (claimed.Any(c => r.CoveredBy(c) > 0.6))
+            {
+                continue;
+            }
+
+            bool tiny = r.Height < Math.Max(options.MinTextHeight, charH * 0.5) && r.Width < charH * 0.8;
+            if (tiny)
+            {
+                if (options.StrayInkArea > 0 && area >= options.StrayInkArea)
+                {
+                    result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
+                }
+
+                continue;
+            }
+
+            if (members.Count == 1 && area < medianArea * 0.3 && r.Height < charH * 0.7)
+            {
+                if (options.StrayInkArea > 0 && area >= options.StrayInkArea)
+                {
+                    result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
+                }
+
+                continue;
+            }
+
+            bool graphic = r.Height > charH * 2.6 || (members.Count <= 2 && r.Height > charH * 1.8 && (double)area / r.Area > 0.5);
+            EZoneKind kind = graphic ? EZoneKind.Graphic : EZoneKind.Text;
+            int pad = Math.Max(2, (int)(charH * 0.15));
+            result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
+        }
+
+        // 4. 人读文字关联：条码正下方/正上方、水平居中重叠的文字行。
+        foreach (Zone code in result.Zones.Where(z => z.Kind == EZoneKind.Barcode1D).ToList())
+        {
+            Zone? best = null;
+            double bestGap = double.MaxValue;
+            foreach (Zone t in result.Zones.Where(z => z.Kind == EZoneKind.Text))
+            {
+                int overlap = Math.Min(t.Rect.Right, code.Rect.Right) - Math.Max(t.Rect.X, code.Rect.X);
+                if (overlap < 0.6 * t.Rect.Width)
+                {
+                    continue;
+                }
+
+                double vgap = t.Rect.Y >= code.Rect.Bottom ? t.Rect.Y - code.Rect.Bottom : code.Rect.Y - t.Rect.Bottom;
+                if (vgap < -2 || vgap > code.Rect.Height * 0.6)
+                {
+                    continue;
+                }
+
+                if (vgap < bestGap)
+                {
+                    bestGap = vgap;
+                    best = t;
+                }
+            }
+
+            if (best != null && options.LinkHumanReadableText)
+            {
+                result.HumanReadableLinks.Add((best.Id, code.Id));
+            }
+        }
+
+        result.Zones.Sort((a, b) => a.Rect.Y != b.Rect.Y ? a.Rect.Y.CompareTo(b.Rect.Y) : a.Rect.X.CompareTo(b.Rect.X));
+        return result;
+    }
+
+    /// <summary>
+    /// 用墨迹连通域把读码器给出的粗略框扩展到完整符号。一维码定位点只是一条扫描线上起止符的中心，
+    /// 因此先横向外扩 15%，再迭代并入与当前框相交的墨迹块（条码的条都很高，人读文字不与扫描线相交）。
+    /// </summary>
+    internal static ImageRect RefineToInk(BinaryMask ink, ImageRect seed)
+    {
+        ImageRect search = seed.Inflate(seed.Width / 2 + 8, Math.Max(seed.Height, seed.Width) + 8).ClampTo(ink.Width, ink.Height);
+        if (search.IsEmpty)
+        {
+            return seed;
+        }
+
+        List<Blob> blobs = ConnectedComponents.Find(ink.Crop(search), 2)
+            .Select(b => new Blob { Label = b.Label, Area = b.Area, Bounds = b.Bounds.Offset(search.X, search.Y) })
+            .ToList();
+        ImageRect probe = seed.Inflate(Math.Max(2, seed.Width * 15 / 100), 1);
+        ImageRect r = seed;
+        bool grown = true;
+        var used = new bool[blobs.Count];
+        while (grown)
+        {
+            grown = false;
+            for (int i = 0; i < blobs.Count; i++)
+            {
+                if (used[i] || blobs[i].Bounds.Intersect(probe).Area == 0)
+                {
+                    continue;
+                }
+
+                used[i] = true;
+                r = r.Union(blobs[i].Bounds);
+                grown = true;
+            }
+
+            probe = r.Height > seed.Height + 4 ? ImageRect.FromBounds(r.X - 1, seed.Y - 1, r.Right + 1, seed.Bottom + 1) : probe;
+        }
+
+        return r;
+    }
+}

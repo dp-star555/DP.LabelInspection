@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DP.LabelInspection.V2.Engines.ZXing</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DP.LabelInspection.V2.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+  </ItemGroup>
+</Project>

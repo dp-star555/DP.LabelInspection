@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DP.LabelInspection.V2.Imaging;
+using DP.LabelInspection.V2.Results;
+
+namespace DP.LabelInspection.V2.Quality;
+
+/// <summary>
+/// 字符打印质量评分（自研，无模板）。逐行二值化 → 连通域 → 按水平重叠合并为字符，计算：
+/// 反差、边缘锐度（模糊/拖墨）、笔画宽度一致性（墨淡变细/洇墨变粗）、笔画空洞率（缺墨/针孔）、
+/// 杂点（飞墨）、识别置信度。综合等级取最差参数（与 ISO 规则一致），分数随缺陷程度连续变化。
+/// </summary>
+public sealed class TextPrintGrader
+{
+    public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings)
+    {
+        var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
+        var contrasts = new List<double>();
+        var sharpness = new List<double>();
+        var strokes = new List<double>();
+        var voids = new List<(double ratio, ImageRect rect)>();
+        var spots = new List<(double ratio, ImageRect rect)>();
+        int charCount = 0;
+
+        foreach (ImageRect lr in lineRects)
+        {
+            ImageRect r = lr.ClampTo(image.Width, image.Height);
+            if (r.Width < 4 || r.Height < 4)
+            {
+                continue;
+            }
+
+            GrayImage crop = image.Crop(r);
+            int[] hist = Thresholding.Histogram(crop);
+            int t = Thresholding.Otsu(hist);
+            BinaryMask ink = Thresholding.Global(crop, t);
+            double inkMean = ImageOps.Mean(crop, ink, true);
+            double bgMean = ImageOps.Mean(crop, ink, false);
+            if (double.IsNaN(inkMean) || double.IsNaN(bgMean))
+            {
+                continue;
+            }
+
+            contrasts.Add((bgMean - inkMean) * 100 / 255);
+            List<Blob> blobs = ConnectedComponents.Find(ink, 1, out _);
+            if (blobs.Count == 0)
+            {
+                continue;
+            }
+
+            List<CharGroup> chars = GroupCharacters(blobs, r.Height);
+            if (chars.Count == 0)
+            {
+                continue;
+            }
+
+            double medianArea = ImageOps.Median(chars.Select(c => (double)c.Area).ToArray());
+            double medianHeight = ImageOps.Median(chars.Select(c => (double)c.Bounds.Height).ToArray());
+            float[] dt = DistanceTransform.Compute(ink);
+            (float[] gx, float[] gy) = Gradient.Sobel(crop);
+            double contrastPx = Math.Max(1, bgMean - inkMean);
+
+            foreach (CharGroup c in chars)
+            {
+                if (c.Area < medianArea * 0.12)
+                {
+                    // 远小于正常字符：视为杂点（标点等已在分组时与邻近字符分离，按面积比例评级）。
+                    double ratio = c.Area / Math.Max(1, medianHeight * medianHeight);
+                    spots.Add((ratio, c.Bounds.Offset(r.X, r.Y)));
+                    continue;
+                }
+
+                charCount++;
+                BinaryMask cm = CharMask(ink, c);
+                double dtSum = 0;
+                int n = 0;
+                double edgeSum = 0;
+                int edges = 0;
+                for (int y = c.Bounds.Y; y < c.Bounds.Bottom; y++)
+                {
+                    for (int x = c.Bounds.X; x < c.Bounds.Right; x++)
+                    {
+                        if (!cm[x - c.Bounds.X, y - c.Bounds.Y])
+                        {
+                            continue;
+                        }
+
+                        int i = y * ink.Width + x;
+                        dtSum += dt[i];
+                        n++;
+                        bool boundary = x == 0 || y == 0 || x == ink.Width - 1 || y == ink.Height - 1
+                            || !ink.Data[i - 1] || !ink.Data[i + 1] || !ink.Data[i - ink.Width] || !ink.Data[i + ink.Width];
+                        if (boundary)
+                        {
+                            edgeSum += Math.Sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
+                            edges++;
+                        }
+                    }
+                }
+
+                if (n > 0)
+                {
+                    strokes.Add(4.0 * dtSum / n);
+                }
+
+                if (edges > 0)
+                {
+                    // Sobel 对理想阶跃的响应约为 4×反差；归一化后 1 表示锐利边缘。
+                    sharpness.Add(edgeSum / edges / (4 * contrastPx));
+                }
+
+                double sw = n > 0 ? 4.0 * dtSum / n : 2;
+                voids.Add((VoidRatio(cm, sw), c.Bounds.Offset(r.X, r.Y)));
+            }
+        }
+
+        if (charCount == 0 || contrasts.Count == 0)
+        {
+            findings.Add(new Finding("text_no_characters", EVerdict.Fail, "区域内没有可评分的字符"));
+            res.Metrics.Add(new QualityMetric("characters", "字符数", 0, 0));
+            return res;
+        }
+
+        double contrast = contrasts.Min();
+        res.Metrics.Add(new QualityMetric("contrast", "字符反差", Math.Round(contrast, 1), GradingThresholds.SymbolContrast.Continuous(contrast), "%"));
+        double sharp = sharpness.Count > 0 ? sharpness.Average() : 0;
+        res.Metrics.Add(new QualityMetric("edge_sharpness", "边缘锐度", Math.Round(sharp, 3), GradingThresholds.TextEdgeSharpness.Continuous(sharp)));
+        double strokeCv = strokes.Count >= 2 ? ImageOps.StdDev(strokes.ToArray()) / Math.Max(1e-6, strokes.Average()) : 0;
+        res.Metrics.Add(new QualityMetric("stroke_variation", "笔画宽度变异", Math.Round(strokeCv, 3), GradingThresholds.TextStrokeVariation.Continuous(strokeCv)) { Note = $"平均笔画 {strokes.DefaultIfEmpty(0).Average():F1}px" });
+        (double ratio, ImageRect rect) worstVoid = voids.OrderByDescending(v => v.ratio).FirstOrDefault();
+        res.Metrics.Add(new QualityMetric("void_ratio", "笔画空洞率", Math.Round(worstVoid.ratio, 3), GradingThresholds.TextVoidRatio.Continuous(worstVoid.ratio)));
+        (double ratio, ImageRect rect) worstSpot = spots.OrderByDescending(s => s.ratio).FirstOrDefault();
+        res.Metrics.Add(new QualityMetric("spots", "杂点", Math.Round(worstSpot.ratio, 4), GradingThresholds.TextSpotRatio.Continuous(worstSpot.ratio)) { Note = $"{spots.Count} 处" });
+        if (charConfidences != null && charConfidences.Count > 0)
+        {
+            double minConf = charConfidences.Min();
+            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), GradingThresholds.TextConfidence.Continuous(minConf)));
+        }
+        else
+        {
+            res.Metrics.Add(new QualityMetric("ocr_confidence", "识别置信度", 0, 0, "", applicable: false) { Note = "未执行识别" });
+        }
+
+        res.Metrics.Add(new QualityMetric("characters", "字符数", charCount, 4) { Informational = true });
+
+        QualityMetric worst = res.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).First();
+        res.Grade = worst.Grade;
+        res.LimitingMetric = worst.Key;
+        if (GradingThresholds.TextVoidRatio.Discrete(worstVoid.ratio) <= 1 && worstVoid.ratio > 0)
+        {
+            findings.Add(new Finding("text_void", EVerdict.Review, $"字符笔画缺墨/空洞 {worstVoid.ratio:P0}", worstVoid.rect));
+        }
+
+        if (GradingThresholds.TextSpotRatio.Discrete(worstSpot.ratio) <= 1 && worstSpot.ratio > 0)
+        {
+            findings.Add(new Finding("text_spot", EVerdict.Review, "字符区域内有明显杂点/飞墨", worstSpot.rect));
+        }
+
+        return res;
+    }
+
+    /// <summary>按水平投影重叠把连通域合并为字符（兼容 i、j、中文偏旁等多部件字符）。</summary>
+    internal static List<CharGroup> GroupCharacters(List<Blob> blobs, int lineHeight)
+    {
+        var groups = new List<CharGroup>();
+        foreach (Blob b in blobs.OrderBy(b => b.Bounds.X))
+        {
+            CharGroup? target = null;
+            foreach (CharGroup g in groups)
+            {
+                int overlap = Math.Min(g.Bounds.Right, b.Bounds.Right) - Math.Max(g.Bounds.X, b.Bounds.X);
+                int minW = Math.Min(g.Bounds.Width, b.Bounds.Width);
+                if (overlap > 0 && overlap >= 0.5 * minW)
+                {
+                    target = g;
+                    break;
+                }
+            }
+
+            if (target == null)
+            {
+                target = new CharGroup();
+                groups.Add(target);
+            }
+
+            target.Blobs.Add(b);
+            target.Bounds = target.Bounds.Union(b.Bounds);
+            target.Area += b.Area;
+        }
+
+        return groups;
+    }
+
+    private static BinaryMask CharMask(BinaryMask ink, CharGroup c)
+    {
+        var m = new BinaryMask(c.Bounds.Width, c.Bounds.Height);
+        // 只取属于本字符的像素（相邻字符外接框相交时不混入邻字墨迹）。
+        BinaryMask crop = ink.Crop(c.Bounds);
+        List<Blob> local = ConnectedComponents.Find(crop, 1, out int[] lab);
+        var keep = new HashSet<int>();
+        foreach (Blob lb in local)
+        {
+            foreach (Blob b in c.Blobs)
+            {
+                ImageRect shifted = b.Bounds.Offset(-c.Bounds.X, -c.Bounds.Y);
+                if (shifted.Contains(lb.Bounds))
+                {
+                    keep.Add(lb.Label);
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < lab.Length; i++)
+        {
+            m.Data[i] = lab[i] != 0 && keep.Contains(lab[i]);
+        }
+
+        return m;
+    }
+
+    /// <summary>
+    /// 笔画空洞率：字符内部被墨迹完全包围、且面积小于 2×笔画宽² 的背景孔（针孔/缺墨点）面积占墨迹面积的比例。
+    /// 正常字符的“口/0/8”等内腔远大于该面积，不计入。
+    /// </summary>
+    internal static double VoidRatio(BinaryMask charMask, double strokeWidth)
+    {
+        int w = charMask.Width + 2;
+        int h = charMask.Height + 2;
+        var bg = new BinaryMask(w, h);
+        int ink = 0;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                bool isInk = x > 0 && y > 0 && x < w - 1 && y < h - 1 && charMask[x - 1, y - 1];
+                bg[x, y] = !isInk;
+                if (isInk)
+                {
+                    ink++;
+                }
+            }
+        }
+
+        if (ink == 0)
+        {
+            return 0;
+        }
+
+        double maxHole = 2.0 * strokeWidth * strokeWidth;
+        int voids = 0;
+        foreach (Blob hole in ConnectedComponents.Find(bg, 1))
+        {
+            bool touchesBorder = hole.Bounds.X == 0 || hole.Bounds.Y == 0 || hole.Bounds.Right == w || hole.Bounds.Bottom == h;
+            if (!touchesBorder && hole.Area <= maxHole)
+            {
+                voids += hole.Area;
+            }
+        }
+
+        return (double)voids / ink;
+    }
+}

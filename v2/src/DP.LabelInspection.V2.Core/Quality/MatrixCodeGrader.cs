@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Imaging;
+using DP.LabelInspection.V2.Results;
+
+namespace DP.LabelInspection.V2.Quality;
+
+/// <summary>
+/// 二维码打印质量评分（ISO/IEC 15415 近似）。
+/// QR：由三个寻像图形中心建立模块网格（按时序图形校验确定版本尺寸），逐模块采样后计算
+/// 符号反差、调制比、固定图形损伤、轴向不均匀、网格不均匀（有校正图形时）、静区、印刷增益。
+/// 未使用纠错量（UEC）需要解码器内部数据，标为不可测量，不参与综合等级。
+/// 其他二维码或网格建立失败时退化为“反差 + 译码”评分并在报告中注明。
+/// </summary>
+public sealed class MatrixCodeGrader
+{
+    public QualityResult Grade(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings)
+    {
+        double decodeGrade = decoded ? 4 : 0;
+        if (!decoded)
+        {
+            findings.Add(new Finding("code_not_decoded", EVerdict.Fail, "二维码无法译码，质量等级为 F", symbolRect));
+        }
+
+        if (reading != null && reading.Symbology == EBarcodeSymbology.QrCode && reading.Points.Count >= 3)
+        {
+            QualityResult? qr = GradeQr(image, reading, decodeGrade, checkQuietZone, findings);
+            if (qr != null)
+            {
+                return qr;
+            }
+        }
+
+        return GradeGeneric(image, reading?.Bounds ?? symbolRect, decodeGrade);
+    }
+
+    private static QualityResult GradeGeneric(GrayImage image, ImageRect rect, double decodeGrade)
+    {
+        var r = new QualityResult { Method = "ISO/IEC 15415 简化（未建立模块网格，仅反差+译码）" };
+        ImageRect z = rect.ClampTo(image.Width, image.Height);
+        if (z.IsEmpty)
+        {
+            r.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
+            return r;
+        }
+
+        int[] hist = Thresholding.Histogram(image, z);
+        (double rmax, double rmin) = TailMeans(hist);
+        double sc = (rmax - rmin) * 100 / 255;
+        double scGrade = GradingThresholds.SymbolContrast.Discrete(sc);
+        r.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
+        r.Metrics.Add(new QualityMetric("symbol_contrast", "符号反差 SC", Math.Round(sc, 1), scGrade, "%"));
+        r.Metrics.Add(new QualityMetric("modulation", "调制比", 0, 0, "", applicable: false) { Note = "未建立模块网格" });
+        r.Metrics.Add(new QualityMetric("unused_ec", "未使用纠错", 0, 0, "", applicable: false) { Note = "需解码器内部数据" });
+        r.Grade = Math.Min(decodeGrade, scGrade);
+        r.LimitingMetric = decodeGrade <= scGrade ? "decode" : "symbol_contrast";
+        return r;
+    }
+
+    private static (double hi, double lo) TailMeans(int[] hist)
+    {
+        long total = hist.Sum(h => (long)h);
+        long tail = Math.Max(1, total / 10);
+        double lo = 0;
+        long n = 0;
+        for (int i = 0; i < 256 && n < tail; i++)
+        {
+            long take = Math.Min(hist[i], tail - n);
+            lo += take * i;
+            n += take;
+        }
+
+        lo /= Math.Max(1, n);
+        double hi = 0;
+        n = 0;
+        for (int i = 255; i >= 0 && n < tail; i--)
+        {
+            long take = Math.Min(hist[i], tail - n);
+            hi += take * i;
+            n += take;
+        }
+
+        hi /= Math.Max(1, n);
+        return (hi, lo);
+    }
+
+    private static QualityResult? GradeQr(GrayImage image, BarcodeReading reading, double decodeGrade, bool checkQz, List<Finding> findings)
+    {
+        (double X, double Y) tl = reading.Points[0];
+        (double X, double Y) tr = reading.Points[1];
+        (double X, double Y) bl = reading.Points[2];
+        double dTop = Dist(tl, tr);
+        double dLeft = Dist(tl, bl);
+        double avg = (dTop + dLeft) / 2;
+
+        int bestD = 0;
+        double bestScore = 0;
+        for (int d = 21; d <= 177; d += 4)
+        {
+            double m = avg / (d - 7);
+            if (m < 1.2)
+            {
+                break;
+            }
+
+            var grid = new QrGrid(image, tl, tr, bl, d);
+            double score = grid.TimingScore();
+            if (score > bestScore + 1e-9)
+            {
+                bestScore = score;
+                bestD = d;
+            }
+        }
+
+        if (bestD == 0 || bestScore < 0.75)
+        {
+            return null;
+        }
+
+        var g = new QrGrid(image, tl, tr, bl, bestD);
+        int dim = bestD;
+        var samples = new double[dim, dim];
+        var all = new List<double>(dim * dim);
+        for (int r = 0; r < dim; r++)
+        {
+            for (int c = 0; c < dim; c++)
+            {
+                samples[c, r] = g.SampleModule(c, r);
+                all.Add(samples[c, r]);
+            }
+        }
+
+        all.Sort();
+        int tail = Math.Max(1, all.Count / 10);
+        double rmin = all.Take(tail).Average();
+        double rmax = all.Skip(all.Count - tail).Average();
+        double sc = rmax - rmin;
+        double gt = (rmax + rmin) / 2;
+        var res = new QualityResult { Method = "ISO/IEC 15415 近似（QR 模块网格）" };
+        res.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
+        double scGrade = GradingThresholds.SymbolContrast.Discrete(sc);
+        res.Metrics.Add(new QualityMetric("symbol_contrast", "符号反差 SC", Math.Round(sc, 1), scGrade, "%"));
+
+        // 调制比：逐模块 2|R-GT|/SC，按纠错能力的一半作为允许劣化比例（UEC 近似）。
+        double tolerance = EcTolerance(reading);
+        var mods = new List<double>(dim * dim);
+        for (int r = 0; r < dim; r++)
+        {
+            for (int c = 0; c < dim; c++)
+            {
+                mods.Add(sc <= 0 ? 0 : 2 * Math.Abs(samples[c, r] - gt) / sc);
+            }
+        }
+
+        mods.Sort();
+        double modValue = mods[Math.Min(mods.Count - 1, (int)Math.Floor(tolerance * mods.Count))];
+        double modGrade = GradingThresholds.MatrixModulation.Discrete(modValue);
+        res.Metrics.Add(new QualityMetric("modulation", "调制比 MOD", Math.Round(modValue, 3), modGrade) { Note = $"允许 {tolerance:P0} 模块劣化" });
+
+        // 固定图形损伤：三个寻像图形 + 分隔符 + 时序图形。
+        int worstFinder = 0;
+        foreach ((int ox, int oy) in new[] { (0, 0), (dim - 7, 0), (0, dim - 7) })
+        {
+            int errors = 0;
+            for (int dy = -1; dy <= 7; dy++)
+            {
+                for (int dx = -1; dx <= 7; dx++)
+                {
+                    int c = ox + dx;
+                    int r = oy + dy;
+                    if (c < 0 || r < 0 || c >= dim || r >= dim)
+                    {
+                        continue;
+                    }
+
+                    bool expectedDark = FinderDark(dx, dy);
+                    bool dark = samples[c, r] < gt;
+                    if (dark != expectedDark)
+                    {
+                        errors++;
+                    }
+                }
+            }
+
+            worstFinder = Math.Max(worstFinder, errors);
+        }
+
+        int timingErrors = 0;
+        for (int i = 8; i < dim - 8; i++)
+        {
+            bool expectedDark = i % 2 == 0;
+            if ((samples[i, 6] < gt) != expectedDark)
+            {
+                timingErrors++;
+            }
+
+            if ((samples[6, i] < gt) != expectedDark)
+            {
+                timingErrors++;
+            }
+        }
+
+        int fpdErrors = Math.Max(worstFinder, timingErrors);
+        double fpdGrade = fpdErrors == 0 ? 4 : fpdErrors == 1 ? 3 : fpdErrors == 2 ? 2 : fpdErrors <= 4 ? 1 : 0;
+        res.Metrics.Add(new QualityMetric("fixed_pattern_damage", "固定图形损伤", fpdErrors, fpdGrade, "模块") { Note = $"寻像最差 {worstFinder}，时序 {timingErrors}" });
+
+        double an = Math.Abs(dTop - dLeft) / avg;
+        double anGrade = GradingThresholds.AxialNonUniformity.Discrete(an);
+        res.Metrics.Add(new QualityMetric("axial_nonuniformity", "轴向不均匀 AN", Math.Round(an, 3), anGrade));
+
+        if (reading.Points.Count >= 4 && dim >= 25)
+        {
+            (double X, double Y) predicted = g.ModuleCenter(dim - 7, dim - 7);
+            double dev = Dist(predicted, reading.Points[3]) / g.ModuleSize;
+            double gnGrade = GradingThresholds.GridNonUniformity.Discrete(dev);
+            res.Metrics.Add(new QualityMetric("grid_nonuniformity", "网格不均匀 GN", Math.Round(dev, 3), gnGrade, "模块"));
+        }
+        else
+        {
+            res.Metrics.Add(new QualityMetric("grid_nonuniformity", "网格不均匀 GN", 0, 0, "", applicable: false) { Note = "无校正图形（版本1）" });
+        }
+
+        res.Metrics.Add(new QualityMetric("unused_ec", "未使用纠错 UEC", 0, 0, "", applicable: false) { Note = "需解码器内部数据，已以调制比容差近似" });
+
+        if (checkQz)
+        {
+            int dark = 0;
+            bool measurable = true;
+            for (int r = -4; r < dim + 4 && measurable; r++)
+            {
+                for (int c = -4; c < dim + 4; c++)
+                {
+                    if (c >= 0 && c < dim && r >= 0 && r < dim)
+                    {
+                        continue;
+                    }
+
+                    (double x, double y) = g.ModuleCenter(c, r);
+                    if (x < 0 || y < 0 || x >= image.Width || y >= image.Height)
+                    {
+                        measurable = false;
+                        break;
+                    }
+
+                    if (g.SampleModule(c, r) < gt)
+                    {
+                        dark++;
+                    }
+                }
+            }
+
+            if (measurable)
+            {
+                double qzGrade = dark == 0 ? 4 : dark <= 2 ? 2 : 0;
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(4模块)", dark, qzGrade, "暗模块"));
+                if (qzGrade == 0)
+                {
+                    findings.Add(new Finding("code_quiet_zone", EVerdict.Fail, $"二维码静区内有 {dark} 个暗模块", reading.Bounds));
+                }
+            }
+            else
+            {
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区", 0, 0, "", applicable: false) { Note = "码贴近图像边缘" });
+            }
+        }
+
+        // 印刷增益：暗像素比例 - 暗模块比例（正值 = 墨迹扩散）。
+        int darkModules = 0;
+        for (int r = 0; r < dim; r++)
+        {
+            for (int c = 0; c < dim; c++)
+            {
+                if (samples[c, r] < gt)
+                {
+                    darkModules++;
+                }
+            }
+        }
+
+        res.Metrics.Add(new QualityMetric("print_growth", "印刷增益", Math.Round(g.InkPixelFraction(gt) - (double)darkModules / (dim * dim), 3), 4) { Informational = true });
+        res.Metrics.Add(new QualityMetric("grid_size", "模块数", dim, 4, $"({(dim - 17) / 4}版)") { Informational = true });
+        res.Metrics.Add(new QualityMetric("x_dimension", "模块尺寸", Math.Round(g.ModuleSize, 2), 4, "px") { Informational = true });
+
+        List<QualityMetric> graded = res.Metrics.Where(m => m.Applicable && !m.Informational).ToList();
+        QualityMetric worst = graded.OrderBy(m => m.Grade).First();
+        res.Grade = worst.Grade;
+        res.LimitingMetric = worst.Key;
+        return res;
+    }
+
+    private static double EcTolerance(BarcodeReading reading)
+    {
+        // 读码器可在 Text 之外提供纠错等级；缺省按 L 级(7%)的一半保守估计。
+        return reading.ErrorCorrectionLevel switch
+        {
+            "H" => 0.15,
+            "Q" => 0.12,
+            "M" => 0.07,
+            _ => 0.035,
+        };
+    }
+
+    private static bool FinderDark(int dx, int dy)
+    {
+        if (dx < 0 || dy < 0 || dx > 6 || dy > 6)
+        {
+            return false;
+        }
+
+        if (dx == 0 || dx == 6 || dy == 0 || dy == 6)
+        {
+            return true;
+        }
+
+        if (dx == 1 || dx == 5 || dy == 1 || dy == 5)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static double Dist((double X, double Y) a, (double X, double Y) b)
+    {
+        return Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    }
+}

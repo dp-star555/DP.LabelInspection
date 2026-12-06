@@ -1,0 +1,29 @@
+namespace DP.LabelInspection.V2.Recipes;
+
+/// <summary>自动分区参数。</summary>
+public sealed class AutoZoningOptions
+{
+    /// <summary>小于该面积（像素）的孤立墨迹视为杂点/污点。</summary>
+    public int NoiseArea { get; set; } = 6;
+
+    /// <summary>自动区域中，杂点超过该面积判为“非预期墨迹”。0 关闭杂墨检查。</summary>
+    public int StrayInkArea { get; set; } = 25;
+
+    /// <summary>字符合并为行的水平间隙系数（× 字高）。</summary>
+    public double WordGapFactor { get; set; } = 0.9;
+
+    /// <summary>最小字高（像素）。</summary>
+    public int MinTextHeight { get; set; } = 6;
+
+    /// <summary>自动区域默认启用质量评分。</summary>
+    public bool GradeAutoZones { get; set; } = true;
+
+    /// <summary>自动区域的默认最低等级（字母）。</summary>
+    public Results.EGrade DefaultMinGrade { get; set; } = Results.EGrade.C;
+
+    /// <summary>下发数据中没有任何字段与之匹配的自动对象如何处理。</summary>
+    public Results.EVerdict UnmatchedObjectVerdict { get; set; } = Results.EVerdict.Pass;
+
+    /// <summary>条码正下/上方的文字视为人读文本(HRI)，自动与条码交叉校验。</summary>
+    public bool LinkHumanReadableText { get; set; } = true;
+}
