@@ -1,0 +1,51 @@
+# DP.LabelInspection V2（WPF 重构版）
+
+独立于 V1 的一套标签检测实现：划区/自动分区、识别 + 打印质量评分、下发数据自动绑定校验。设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 运行
+
+```powershell
+cd v2
+dotnet build DP.LabelInspection.V2.sln -c Release
+dotnet run --project src/DP.LabelInspection.V2.Wpf -c Release
+dotnet test tests/DP.LabelInspection.V2.Tests
+```
+
+飞桨模型放到 WPF 程序目录的 `models/`（`rec.onnx`、`dict.txt`，可选 `det.onnx`），或设置环境变量 `DP_LABEL_REC_MODEL` / `DP_LABEL_REC_DICT` / `DP_LABEL_DET_MODEL`，也可以在“设置”页手动加载。没有模型时，读码与质量评分照常可用，字符区域会明确报“引擎不可用”。
+
+## 工作台用法
+
+1. 打开一张良品图。
+2. 建区：在图上拖动画框（新区域类型为“自动”，运行时自动判别），或点“自动分区→人工区”一次性生成后再调整。拖动移动、拖右下角缩放、方向键微调（Shift 调尺寸、Ctrl 步长 10）、Delete 删除、Ctrl+D 复制、Ctrl+滚轮缩放。
+3. 右侧“区域”页设置类型、识别/质量开关、最低等级、期望值/正则和各类型参数；图形区点“采集为参考图”；需要定位时把一个固定图案设为锚点。
+4. “数据绑定”页建立绑定：目标区域留“(自动配对)”即按内容自动找区域。
+5. “下发数据”页填 `字段=值` 调试，或下发到队列模拟上位机。
+6. F5 检测。底部表格列出每个区域/绑定/全局发现，点击行查看该区域的质量明细；图上标出缺陷位置与自动区域。
+
+## SDK 调用
+
+```csharp
+using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Engines.PaddleOcr;
+using DP.LabelInspection.V2.Engines.ZXing;
+using DP.LabelInspection.V2.Inspection;
+using DP.LabelInspection.V2.Persistence;
+
+using var rec = new PpOcrRecognizer(@"models\rec.onnx", @"models\dict.txt");
+var inspector = new LabelInspector(new InspectionEngines
+{
+    TextRecognizer = rec,
+    BarcodeReader = new ZxingBarcodeReader(),
+});
+
+var recipe = RecipeStore.Load("label-a.json");
+var queue = new JobDataQueue();
+queue.Enqueue(new JobData("J0001", new Dictionary<string, string> { ["PartNo"] = "AB12345" }));
+
+GrayImage frame = GrayImage.FromInterleaved(w, h, stride, bgr, channels: 3, bgrOrder: true);
+var job = queue.TryDequeue(DateTimeOffset.Now, out var expired);
+InspectionReport report = await inspector.InspectAsync(new InspectionRequest(frame, recipe, job), token);
+bool ok = report.IsOk;   // 只有 Pass 为 OK；Review/Fail/Error 都应拦截
+```
+
+`LabelInspector` 线程安全，可在多个相机工位共享；引擎和模型的生命周期由宿主管理。
