@@ -153,8 +153,9 @@ public static class Thresholding
                 bool ink;
                 if (std < minContrast)
                 {
-                    // 平坦窗口：整块墨迹（大面积实心）或纯背景，用全局阈值裁决。
-                    ink = v <= globalT && mean <= globalT + minContrast;
+                    // 平坦窗口：整块墨迹（大面积实心）或纯背景，用全局阈值裁决；
+                    // 大片空白里孤立的小墨点几乎不改变窗口方差，但它本身比全局阈值暗、且远暗于周围，同样是墨迹。
+                    ink = v <= globalT && (mean <= globalT + minContrast || mean - v >= 4 * minContrast);
                 }
                 else
                 {

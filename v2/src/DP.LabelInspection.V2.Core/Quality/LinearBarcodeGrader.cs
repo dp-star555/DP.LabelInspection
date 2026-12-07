@@ -63,6 +63,14 @@ public sealed class LinearBarcodeGrader
             return result;
         }
 
+        foreach ((int top, int bottom, int columns) in FindLineDefects(crop, barTop, barBottom, zoneStart, zoneLen).OrderByDescending(d => d.Columns).Take(3))
+        {
+            ImageRect r = vertical
+                ? new ImageRect(expanded.X + zoneStart, expanded.Y + top, zoneLen, bottom - top)
+                : new ImageRect(expanded.X + top, expanded.Y + zoneStart, bottom - top, zoneLen);
+            findings.Add(new Finding("barcode_line_defect", EVerdict.Fail, $"条码横向断线/划痕：{bottom - top} 行，{columns} 列与其余行不一致", r));
+        }
+
         bool integerModules = symbology is EBarcodeSymbology.Code128 or EBarcodeSymbology.Code93
             or EBarcodeSymbology.Ean13 or EBarcodeSymbology.Ean8 or EBarcodeSymbology.UpcA or EBarcodeSymbology.UpcE;
         double requiredQz = symbology is EBarcodeSymbology.Ean13 or EBarcodeSymbology.Ean8
@@ -215,8 +223,7 @@ public sealed class LinearBarcodeGrader
         }
 
         int limit = Math.Max(6, max / 2);
-        int bestTop = 0;
-        int bestLen = 0;
+        var runs = new List<(int Top, int Bottom)>();
         int runTop = -1;
         for (int y = 0; y <= crop.Height; y++)
         {
@@ -227,17 +234,131 @@ public sealed class LinearBarcodeGrader
             }
             else if (!on && runTop >= 0)
             {
-                if (y - runTop > bestLen)
-                {
-                    bestLen = y - runTop;
-                    bestTop = runTop;
-                }
-
+                runs.Add((runTop, y));
                 runTop = -1;
             }
         }
 
-        return (bestTop, bestTop + bestLen);
+        // 条中间的横向白线/划痕会把条区切成两段：间隙短（≤ 合并后长度的 15%）的相邻段合并，白线留给断线检测。
+        var merged = new List<(int Top, int Bottom)>();
+        foreach ((int top, int bottom) run in runs)
+        {
+            if (merged.Count > 0)
+            {
+                (int pt, int pb) = merged[^1];
+                int gap = run.top - pb;
+                if (gap <= Math.Max(4, 0.15 * (run.bottom - pt)))
+                {
+                    merged[^1] = (pt, run.bottom);
+                    continue;
+                }
+            }
+
+            merged.Add(run);
+        }
+
+        (int bestTop, int bestBottom) = merged.Count == 0 ? (0, 0) : merged.OrderByDescending(m => m.Bottom - m.Top).First();
+        return (bestTop, bestBottom);
+    }
+
+    /// <summary>
+    /// 横向断线/划痕检测（热敏打印头坏点在梯形码上形成的白线、刮痕、横向污线）：
+    /// 条码沿条方向应处处相同。以各行的中位剖面为参考，每行允许整体平移（容忍倾斜）与 ±1px 边缘抖动，
+    /// 与参考偏差超过半个反差的列数达到 max(3, 5% 符号宽) 的行记为缺陷行；连续缺陷行即一条断线。
+    /// ISO 15416 只取 10 条扫描线，细线很容易从扫描线之间漏过，所以单独检查每一行。
+    /// </summary>
+    private static List<(int Top, int Bottom, int Columns)> FindLineDefects(GrayImage crop, int barTop, int barBottom, int start, int len)
+    {
+        var defects = new List<(int, int, int)>();
+        int end = Math.Min(crop.Width, start + len);
+        int width = end - start;
+        int margin = Math.Max(2, (barBottom - barTop) / 20);
+        int top = barTop + margin;
+        int bottom = barBottom - margin;
+        if (width < 16 || bottom - top < 6)
+        {
+            return defects;
+        }
+
+        // 参考剖面：最多 31 行的逐列中位数。
+        int samples = Math.Min(31, bottom - top);
+        var reference = new double[width];
+        var column = new double[samples];
+        for (int x = 0; x < width; x++)
+        {
+            for (int k = 0; k < samples; k++)
+            {
+                int y = top + (int)((long)k * (bottom - top - 1) / Math.Max(1, samples - 1));
+                column[k] = crop[start + x, y];
+            }
+
+            Array.Sort(column);
+            reference[x] = column[samples / 2];
+        }
+
+        double[] sorted = (double[])reference.Clone();
+        Array.Sort(sorted);
+        double ink = sorted[(int)(0.1 * (width - 1))];
+        double paper = sorted[(int)(0.9 * (width - 1))];
+        double thr = 0.5 * (paper - ink);
+        if (thr < 10)
+        {
+            return defects;
+        }
+
+        var lo = new double[width];
+        var hi = new double[width];
+        for (int x = 0; x < width; x++)
+        {
+            lo[x] = Math.Min(reference[Math.Max(0, x - 1)], Math.Min(reference[x], reference[Math.Min(width - 1, x + 1)]));
+            hi[x] = Math.Max(reference[Math.Max(0, x - 1)], Math.Max(reference[x], reference[Math.Min(width - 1, x + 1)]));
+        }
+
+        // 每行允许的整体平移：约 ±5° 倾斜在条高一半处造成的位移。
+        int maxShift = Math.Max(1, (int)Math.Ceiling((barBottom - barTop) * 0.045));
+        int minColumns = Math.Max(3, (int)(0.05 * width));
+        int runStart = -1;
+        int runMax = 0;
+        for (int y = top; y <= bottom; y++)
+        {
+            int count = int.MaxValue;
+            if (y < bottom)
+            {
+                for (int sh = -maxShift; sh <= maxShift && count > 0; sh++)
+                {
+                    int c = 0;
+                    for (int x = Math.Max(0, -sh); x < width && x + sh < width; x++)
+                    {
+                        double v = crop[start + x + sh, y];
+                        if (v < lo[x] - thr || v > hi[x] + thr)
+                        {
+                            c++;
+                        }
+                    }
+
+                    count = Math.Min(count, c);
+                }
+            }
+
+            bool bad = y < bottom && count >= minColumns;
+            if (bad)
+            {
+                if (runStart < 0)
+                {
+                    runStart = y;
+                    runMax = 0;
+                }
+
+                runMax = Math.Max(runMax, count);
+            }
+            else if (runStart >= 0)
+            {
+                defects.Add((runStart, y, runMax));
+                runStart = -1;
+            }
+        }
+
+        return defects;
     }
 
     private List<ScanMeasure> Scan(GrayImage crop, int barTop, int span, int aperture, int zoneStart, int zoneLen, bool integerModules, double requiredQz, bool leftAtBorder, bool rightAtBorder, bool checkQuietZone)

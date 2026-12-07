@@ -109,4 +109,50 @@ public class FadedCodeTests
         Assert.True(codes[0].Rect.Right <= b.X, $"左码 {codes[0].Rect} 不应伸进右码 {b}");
         Assert.True(codes[1].Rect.X <= b.X + 1, $"右码 {codes[1].Rect} 应从 {b.X} 开始");
     }
+
+    [Fact]
+    public async Task White_line_across_barcode_is_a_line_defect()
+    {
+        GrayImage img = LabelFactory.Blank(900, 400);
+        ImageRect bars = LabelFactory.DrawCode128(img, "LINE-0001", 100, 100, 3, 120);
+        var recipe = new InspectionRecipe { Name = "line", ImageWidth = img.Width, ImageHeight = img.Height, ZoningMode = EZoningMode.Auto };
+        var inspector = new LabelInspector(TestEngines.Create());
+
+        InspectionReport ok = await inspector.InspectAsync(new InspectionRequest(img, recipe));
+        Assert.DoesNotContain(ok.Zones.SelectMany(z => z.Findings), f => f.Code == "barcode_line_defect");
+
+        // 打印头坏点：一条 3px 白线横穿条码。两段各自仍能读出相同内容，应并回一个码区并报断线。
+        LabelFactory.FillRect(img, new ImageRect(bars.X, bars.Y + 55, bars.Width, 3), 235);
+        InspectionReport ng = await inspector.InspectAsync(new InspectionRequest(img, recipe));
+        ZoneResult code = Assert.Single(ng.Zones, z => z.Kind == EZoneKind.Barcode1D);
+        Finding line = Assert.Single(code.Findings, f => f.Code == "barcode_line_defect");
+        Assert.True(line.Rect!.Value.Y <= bars.Y + 56 && line.Rect.Value.Bottom >= bars.Y + 57, $"{line.Rect}");
+        Assert.Equal(EVerdict.Fail, code.Verdict);
+    }
+
+    [Fact]
+    public void Isolated_spot_in_blank_area_is_stray_ink_but_colon_column_is_not()
+    {
+        GrayImage img = LabelFactory.Blank(1200, 700, 150);
+        BitmapFont.Draw(img, "PN", 60, 100, 5, 30);
+        BitmapFont.Draw(img, "AB12345", 400, 100, 5, 30);
+        // 与两侧文字都隔开一段的冒号（版式上的对齐列）。
+        LabelFactory.FillRect(img, new ImageRect(250, 108, 6, 6), 30);
+        LabelFactory.FillRect(img, new ImageRect(250, 124, 6, 6), 30);
+        // 大片空白里的孤立墨点。
+        for (int y = 0; y < 14; y++)
+        {
+            for (int x = 0; x < 14; x++)
+            {
+                if ((x - 7) * (x - 7) + (y - 7) * (y - 7) <= 49)
+                {
+                    img[800 + x, 450 + y] = 30;
+                }
+            }
+        }
+
+        AutoZoningResult z = Zone(img);
+        Finding stray = Assert.Single(z.Findings, f => f.Code == "stray_ink");
+        Assert.True(stray.Rect!.Value.X >= 790, $"{stray.Rect}");
+    }
 }

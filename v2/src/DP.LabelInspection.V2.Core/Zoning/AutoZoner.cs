@@ -90,7 +90,7 @@ public sealed class AutoZoner
                     kind = EZoneKind.DataMatrix;
                 }
 
-                ImageRect bounds = RefineToInk(ink, reading.Bounds);
+                ImageRect bounds = RefineToInk(ink, reading.Bounds, kind == EZoneKind.Barcode1D);
                 if (kind == EZoneKind.Barcode1D && !BarStructure.LooksLinear(image, bounds))
                 {
                     // 读码器在文字行上偶然命中（常见于 UPC-E/ITF），没有条/空结构，丢弃。
@@ -99,6 +99,20 @@ public sealed class AutoZoner
 
                 if (result.Zones.Any(z => z.Rect.IoU(bounds) > 0.5))
                 {
+                    continue;
+                }
+
+                // 同一个一维码被横向白线/划痕切成两段时，读码器会在两段上各读出一次相同内容：并回一个区域，断线交给质量检测。
+                Zone? sibling = kind == EZoneKind.Barcode1D
+                    ? result.Zones.FirstOrDefault(z => z.Kind == EZoneKind.Barcode1D
+                        && result.Readings.TryGetValue(z.Id, out BarcodeReading? other)
+                        && other.Text == reading.Text && other.Symbology == reading.Symbology
+                        && AreSplitHalves(z.Rect, bounds))
+                    : null;
+                if (sibling != null)
+                {
+                    sibling.Rect = sibling.Rect.Union(bounds).ClampTo(image.Width, image.Height);
+                    ink.Clear(bounds.Inflate(1, 1));
                     continue;
                 }
 
@@ -112,11 +126,30 @@ public sealed class AutoZoner
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        // 被白线切开的码，另一段可能没有单独读出（读码器对同内容去重）而作为条簇候选出现：并回已有的码区。
+        bool MergeIntoSplitBarcode(ImageRect candidate)
+        {
+            Zone? half = result.Zones.FirstOrDefault(z => z.Kind == EZoneKind.Barcode1D && AreSplitHalves(z.Rect, candidate));
+            if (half == null)
+            {
+                return false;
+            }
+
+            half.Rect = half.Rect.Union(candidate).ClampTo(image.Width, image.Height);
+            ink.Clear(candidate.Inflate(2, 2));
+            return true;
+        }
+
         // 2. 不可译码的一维码候选。
         List<Blob> blobs = ConnectedComponents.Find(ink, Math.Max(1, options.NoiseArea));
         foreach (ImageRect bars in BarClusterFinder.Find(blobs))
         {
             if (result.Zones.Any(z => z.Rect.Intersect(bars).Area > 0))
+            {
+                continue;
+            }
+
+            if (MergeIntoSplitBarcode(bars))
             {
                 continue;
             }
@@ -135,6 +168,11 @@ public sealed class AutoZoner
                 if (result.Zones.Any(z => z.Rect.Intersect(stripes).Area > 0)
                     || exclusions.Any(e => stripes.CoveredBy(e) > 0.5)
                     || (paper != null && paper.Coverage(stripes) < 0.5))
+                {
+                    continue;
+                }
+
+                if (MergeIntoSplitBarcode(stripes))
                 {
                     continue;
                 }
@@ -199,7 +237,10 @@ public sealed class AutoZoner
             }
 
             bool tiny = r.Height < Math.Max(options.MinTextHeight, charH * 0.5) && r.Width < charH * 0.8;
-            if (tiny || (members.Count == 1 && area < medianArea * 0.3 && r.Height < charH * 0.7))
+            // 孤立的实心团块（比字矮、几乎填满外接框、长宽相近）不是字符：字母/数字要么有笔画间的空白，要么是满字高的细长笔画。
+            bool blot = members.Count == 1 && r.Height < charH * 0.8 && r.Width < charH * 0.8
+                && (double)area / Math.Max(1, r.Area) > 0.65 && r.Width < r.Height * 1.6 && r.Height < r.Width * 1.6;
+            if (tiny || blot || (members.Count == 1 && area < medianArea * 0.3 && r.Height < charH * 0.7))
             {
                 smalls.Add((r, area));
                 continue;
@@ -234,14 +275,30 @@ public sealed class AutoZoner
             result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
         }
 
-        // 小墨点：落在某文字行高度带内、且与该行水平相邻的是标点（冒号、句点、i 的点等），其余才是杂墨。
-        foreach ((ImageRect r, int area) in smalls)
+        // 小墨点：落在某文字行高度带内、且与该行水平相邻（≤ 1.5 字高）的是标点（句点、逗号、i 的点等）；
+        // 冒号按结构认：两个大小相近、上下对齐的小点（版式上常与两侧文字隔开一段，作为对齐列）。其余才是杂墨。
+        bool InTextBand(ImageRect r, double maxGap, bool allowGraphic = false)
         {
             double cy = r.Y + r.Height / 2.0;
-            bool punctuation = result.Zones.Any(z => z.Kind == EZoneKind.Text
+            return result.Zones.Any(z => (z.Kind == EZoneKind.Text || (allowGraphic && z.Kind == EZoneKind.Graphic))
                 && cy >= z.Rect.Y - charH * 0.2 && cy <= z.Rect.Bottom + charH * 0.2
-                && HorizontalGap(z.Rect, r) <= charH * 4);
-            if (!punctuation && options.StrayInkArea > 0 && area >= options.StrayInkArea)
+                && HorizontalGap(z.Rect, r) <= maxGap);
+        }
+
+        bool ColonPartner((ImageRect Rect, int Area) a)
+        {
+            return smalls.Any(b => b.Rect != a.Rect
+                && Math.Min(a.Rect.Right, b.Rect.Right) - Math.Max(a.Rect.X, b.Rect.X) >= Math.Min(a.Rect.Width, b.Rect.Width) * 0.5
+                && Math.Abs(a.Rect.CenterY - b.Rect.CenterY) <= charH * 0.8
+                && b.Area >= a.Area * 0.5 && b.Area <= a.Area * 2);
+        }
+
+        // 杂墨面积下限随印刷尺度：比约 (字高/6)² 还小的点（不到一个笔画见方）在良品上本来就会出现，换相机分辨率也保持同一物理尺度。
+        int strayLimit = Math.Max(options.StrayInkArea, (int)Math.Round(charH * charH / 36));
+        foreach ((ImageRect r, int area) in smalls)
+        {
+            bool punctuation = InTextBand(r, charH * 1.5) || (ColonPartner((r, area)) && InTextBand(r, charH * 6, allowGraphic: true));
+                if (!punctuation && options.StrayInkArea > 0 && area >= strayLimit)
             {
                 result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
             }
@@ -283,6 +340,20 @@ public sealed class AutoZoner
         return result;
     }
 
+    /// <summary>两个框是否像同一个码被沿条方向切开的两段：条方向上首尾相接（间隙小），另一方向基本重合。</summary>
+    private static bool AreSplitHalves(ImageRect a, ImageRect b)
+    {
+        static bool Stacked(int a0, int a1, int b0, int b1, int c0, int c1, int d0, int d1)
+        {
+            int overlap = Math.Min(a1, b1) - Math.Max(a0, b0);
+            int gap = Math.Max(c0, d0) - Math.Min(c1, d1);
+            return overlap >= 0.8 * Math.Min(a1 - a0, b1 - b0) && gap <= Math.Max(6, 0.3 * Math.Min(c1 - c0, d1 - d0));
+        }
+
+        return Stacked(a.X, a.Right, b.X, b.Right, a.Y, a.Bottom, b.Y, b.Bottom)
+            || Stacked(a.Y, a.Bottom, b.Y, b.Bottom, a.X, a.Right, b.X, b.Right);
+    }
+
     private static int HorizontalGap(ImageRect a, ImageRect b)
     {
         if (b.X >= a.Right)
@@ -297,7 +368,7 @@ public sealed class AutoZoner
     /// 用墨迹连通域把读码器给出的粗略框扩展到完整符号。一维码定位点只是一条扫描线上起止符的中心，
     /// 因此先横向外扩 15%，再迭代并入与当前框相交的墨迹块（条码的条都很高，人读文字不与扫描线相交）。
     /// </summary>
-    internal static ImageRect RefineToInk(BinaryMask ink, ImageRect seed)
+    internal static ImageRect RefineToInk(BinaryMask ink, ImageRect seed, bool linear = true)
     {
         ImageRect search = seed.Inflate(seed.Width / 2 + 8, Math.Max(seed.Height, seed.Width) + 8).ClampTo(ink.Width, ink.Height);
         if (search.IsEmpty)
@@ -327,6 +398,12 @@ public sealed class AutoZoner
         widths.Sort();
         // 窄条宽 ≈ 条宽的 25% 分位；码内最宽的空约 4X，静区 ≥ 10X，取 6 个窄条宽作为“仍属同一个码”的最大间隙。
         int maxGap = widths.Count > 0 ? Math.Max(3, (int)Math.Round(6 * widths[widths.Count / 4])) : Math.Max(2, seed.Width * 15 / 100);
+        if (!linear)
+        {
+            // 二维码：读码器给出的框已是整个符号，只并入与它相交的模块块，不向外按间隙扩张（否则会吞进旁边的文字/条码）。
+            return r;
+        }
+
         bool grown = true;
         while (grown)
         {

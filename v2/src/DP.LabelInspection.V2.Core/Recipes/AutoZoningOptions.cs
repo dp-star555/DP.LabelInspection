@@ -21,7 +21,7 @@ public sealed class AutoZoningOptions
 
     public int NoiseArea { get; set; } = 6;
 
-    /// <summary>自动区域中，杂点超过该面积判为“非预期墨迹”。0 关闭杂墨检查。</summary>
+    /// <summary>自动区域中，杂点超过该面积判为“非预期墨迹”（实际下限取它与 (字高/6)² 的较大者，随印刷尺度自适应）。0 关闭杂墨检查。</summary>
     public int StrayInkArea { get; set; } = 25;
 
     /// <summary>字符合并为行的水平间隙系数（× 字高）。</summary>
