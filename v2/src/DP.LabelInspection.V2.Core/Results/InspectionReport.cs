@@ -33,6 +33,9 @@ public sealed class InspectionReport
     /// <summary>检测到的标签纸面（自动定位）；null 表示未定位到，按整图处理。</summary>
     public Imaging.ImageRect? LabelRegion { get; set; }
 
+    /// <summary>检测前把图像顺时针旋转的角度（0 或 90，自动判断文字方向）；报告中的所有坐标都已换算回原图。</summary>
+    public int Rotation { get; set; }
+
     /// <summary>纸面灰度（用于反射率归一化）；null 表示未归一化。</summary>
     public double? PaperGray { get; set; }
 

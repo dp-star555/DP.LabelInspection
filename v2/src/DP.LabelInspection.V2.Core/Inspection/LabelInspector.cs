@@ -53,6 +53,79 @@ public sealed class LabelInspector
 
     private async Task<InspectionReport> InspectCoreAsync(InspectionRequest request, CancellationToken ct)
     {
+        InspectionRecipe r = request.Recipe;
+        GrayImage original = request.Image;
+        if (r.ZoningMode == EZoningMode.Auto && r.AutoZoning.DetectOrientation && r.LabelModel == null)
+        {
+            bool vertical;
+            try
+            {
+                LabelRegion? paper = r.AutoZoning.DetectLabelRegion ? LabelRegionFinder.Find(original) : null;
+                vertical = TextOrientation.IsVertical(original, paper);
+            }
+            catch (Exception)
+            {
+                vertical = false;
+            }
+
+            if (vertical)
+            {
+                // 整张标签转了 90°：旋正后检测，再把坐标换算回原图（界面叠加显示仍用原图）。
+                var sw = Stopwatch.StartNew();
+                InspectionReport rotated = await InspectOnceAsync(new InspectionRequest(ImageOps.Rotate90(original), r, request.Job), ct).ConfigureAwait(false);
+                UnrotateReport(rotated, original);
+                rotated.ElapsedMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+                return rotated;
+            }
+        }
+
+        return await InspectOnceAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private static void UnrotateReport(InspectionReport report, GrayImage original)
+    {
+        int h = original.Height;
+        ImageRect Map(ImageRect x)
+        {
+            return ImageOps.UnrotateRect90(x, h);
+        }
+
+        void MapFindings(List<Finding> findings)
+        {
+            foreach (Finding f in findings)
+            {
+                if (f.Rect is ImageRect fr)
+                {
+                    f.Rect = Map(fr);
+                }
+            }
+        }
+
+        report.Rotation = 90;
+        report.ImageWidth = original.Width;
+        report.ImageHeight = original.Height;
+        if (report.LabelRegion is ImageRect lr)
+        {
+            report.LabelRegion = Map(lr);
+        }
+
+        MapFindings(report.Findings);
+        foreach (ZoneResult z in report.Zones)
+        {
+            z.Rect = Map(z.Rect);
+            MapFindings(z.Findings);
+            if (z.Recognition != null)
+            {
+                foreach (TextLineReading line in z.Recognition.Lines)
+                {
+                    line.Rect = Map(line.Rect);
+                }
+            }
+        }
+    }
+
+    private async Task<InspectionReport> InspectOnceAsync(InspectionRequest request, CancellationToken ct)
+    {
         var sw = Stopwatch.StartNew();
         InspectionRecipe recipe = request.Recipe;
         GrayImage image = request.Image;

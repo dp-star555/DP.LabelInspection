@@ -10,6 +10,12 @@ public sealed class AutoZoningOptions
     /// </summary>
     public bool DetectFadedCodes { get; set; } = true;
 
+    /// <summary>
+    /// 自动判断文字方向：文字行竖排（整张标签转了 90°）时先把图像旋正再检测，报告坐标换算回原图。
+    /// 仅全自动分区且未使用整标良品模型时生效。
+    /// </summary>
+    public bool DetectOrientation { get; set; } = true;
+
     /// <summary>先找出标签纸面，只在纸面内分区（排除底纸纹理、设备背景、黑边）。</summary>
     public bool DetectLabelRegion { get; set; } = true;
 

@@ -4,6 +4,31 @@ namespace DP.LabelInspection.V2.Imaging;
 
 public static class ImageOps
 {
+    /// <summary>顺时针旋转 90°：原图 (x, y) → 新图 (H-1-y, x)。</summary>
+    public static GrayImage Rotate90(GrayImage src)
+    {
+        int w = src.Width;
+        int h = src.Height;
+        var dst = new byte[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            int o = y * w;
+            int nx = h - 1 - y;
+            for (int x = 0; x < w; x++)
+            {
+                dst[x * h + nx] = src.Pixels[o + x];
+            }
+        }
+
+        return new GrayImage(h, w, dst);
+    }
+
+    /// <summary><see cref="Rotate90"/> 后图像中的矩形换算回原图（原图高 <paramref name="originalHeight"/>）。</summary>
+    public static ImageRect UnrotateRect90(ImageRect r, int originalHeight)
+    {
+        return new ImageRect(r.Y, originalHeight - r.X - r.Width, r.Height, r.Width);
+    }
+
     public static GrayImage Transpose(GrayImage src)
     {
         var dst = new byte[src.Pixels.Length];

@@ -145,4 +145,28 @@ public class RealWorldRobustnessTests
         Assert.Contains(ngRes.Findings, f => f.Code == "anomaly" && f.Rect!.Value.Intersect(line).Area > 0);
         Assert.Contains(ngRes.Findings, f => f.Code == "anomaly" && f.Rect!.Value.X > line.Right);
     }
+
+    [Fact]
+    public async Task Label_rotated_90_degrees_is_inspected_upright_and_mapped_back()
+    {
+        (GrayImage upright, StandardLayout l) = LabelFactory.Standard();
+        GrayImage rotated = LabelFactory.Rotate90(upright);
+        Assert.False(TextOrientation.IsVertical(upright));
+        Assert.True(TextOrientation.IsVertical(rotated));
+
+        var recipe = new InspectionRecipe { Name = "rot", ImageWidth = rotated.Width, ImageHeight = rotated.Height, ZoningMode = EZoningMode.Auto };
+        var inspector = new LabelInspector(TestEngines.Create());
+        InspectionReport a = await inspector.InspectAsync(new InspectionRequest(upright, recipe));
+        InspectionReport b = await inspector.InspectAsync(new InspectionRequest(rotated, recipe));
+        Assert.Equal(0, a.Rotation);
+        Assert.Equal(90, b.Rotation);
+        Assert.Equal(a.Zones.Count(z => z.Kind == EZoneKind.Text), b.Zones.Count(z => z.Kind == EZoneKind.Text));
+        Assert.Equal(a.Zones.First(z => z.Kind == EZoneKind.Barcode1D).Recognition!.Text, b.Zones.First(z => z.Kind == EZoneKind.Barcode1D).Recognition!.Text);
+
+        // 坐标换算回原（旋转后的）图：条码区应落在旋转后条码的位置上（竖条变横条）。
+        var barInRotated = new ImageRect(upright.Height - l.Barcode.Bottom, l.Barcode.X, l.Barcode.Height, l.Barcode.Width);
+        ZoneResult bar = b.Zones.First(z => z.Kind == EZoneKind.Barcode1D);
+        Assert.True(bar.Rect.Intersect(barInRotated).Area > barInRotated.Area * 0.8, $"{bar.Rect} vs {barInRotated}");
+        Assert.All(b.Zones, z => Assert.True(rotated.Bounds.Contains(z.Rect), $"{z.Rect} 超出图像"));
+    }
 }
