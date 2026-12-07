@@ -231,6 +231,11 @@ internal sealed class ZoneProcessor
         else if (matching.Count == 0)
         {
             result.Add(new Finding("code_unreadable", EVerdict.Fail, "码无法译码", rect));
+            if (kind == EZoneKind.Barcode1D && Zoning.StripeRegionFinder.EstimateElementWidth(image, rect) is double element && element < 3.5)
+            {
+                // 平均条空宽 < 3.5px 时窄条通常 < 2px，已接近成像极限：多半是视野/分辨率问题而不是印刷问题，提示人工确认。
+                result.Add(new Finding("code_low_resolution", EVerdict.Review, $"条空平均宽约 {element:F1}px，窄条可能不足 2px，读不出可能是图像分辨率不足（请提高分辨率或缩小视野）", rect));
+            }
         }
         else if (matching.Count != Math.Max(1, zone.Options.ExpectedCount))
         {

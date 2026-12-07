@@ -11,7 +11,7 @@ using DP.LabelInspection.V2.Zones;
 namespace DP.LabelInspection.V2.Zoning;
 
 /// <summary>
-/// 自动分区。处理顺序即冲突优先级：可译码的码 → 不可译码的一维码候选 → 文字行 → 图形 → 杂墨。
+/// 自动分区。处理顺序即冲突优先级：可译码的码 → 不可译码的一维码候选（条簇 / 条纹）→ 文字行 → 图形（含读不出的二维码结构）→ 杂墨。
 /// 每一步把已认领的像素从墨迹图中清除，因此同一块墨迹只属于一个区域（条码下方的人读文字除外，
 /// 它是独立的文字区，再通过 HRI 关联交叉校验）。
 /// exclusions（人工区域、忽略区）内的墨迹不参与自动分区。
@@ -126,6 +126,25 @@ public sealed class AutoZoner
             ink.Clear(zone.Rect);
         }
 
+        // 褪色/缺墨到条已碎成点的一维码：按梯度方向一致性找条纹区。
+        if (options.DetectFadedCodes)
+        {
+            ImageRect searchArea = paper?.Bounds ?? image.Bounds;
+            foreach (ImageRect stripes in StripeRegionFinder.Find(image, searchArea))
+            {
+                if (result.Zones.Any(z => z.Rect.Intersect(stripes).Area > 0)
+                    || exclusions.Any(e => stripes.CoveredBy(e) > 0.5)
+                    || (paper != null && paper.Coverage(stripes) < 0.5))
+                {
+                    continue;
+                }
+
+                Zone zone = MakeZone(EZoneKind.Barcode1D, stripes.Inflate(2, 2));
+                result.Zones.Add(zone);
+                ink.Clear(zone.Rect);
+            }
+        }
+
         blobs = ConnectedComponents.Find(ink, Math.Max(1, options.NoiseArea));
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -205,6 +224,13 @@ public sealed class AutoZoner
                 }
             }
 
+            // 读不出但具有二维码结构（定位图形 / L 形边）的方块：按二维码分区，译码失败会判 NG，而不是当普通图形放过。
+            if (blocky && options.DetectFadedCodes && MatrixStructure.Classify(image, r) is EZoneKind matrixKind)
+            {
+                result.Zones.Add(MakeZone(matrixKind, r.Inflate(pad, pad)));
+                continue;
+            }
+
             result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
         }
 
@@ -282,26 +308,46 @@ public sealed class AutoZoner
         List<Blob> blobs = ConnectedComponents.Find(ink.Crop(search), 2)
             .Select(b => new Blob { Label = b.Label, Area = b.Area, Bounds = b.Bounds.Offset(search.X, search.Y) })
             .ToList();
-        ImageRect probe = seed.Inflate(Math.Max(2, seed.Width * 15 / 100), 1);
-        ImageRect r = seed;
-        bool grown = true;
+        // 先取与扫描线相交的墨迹块（条），以它们的中位宽度估计条宽；
+        // 向两侧只并入间隙不超过 6 个窄条宽的块——一维码的静区 ≥ 10X，所以不会越过静区吞掉相邻的另一个码。
+        ImageRect line = seed.Inflate(2, 1);
         var used = new bool[blobs.Count];
+        var widths = new List<double>();
+        ImageRect r = seed;
+        for (int i = 0; i < blobs.Count; i++)
+        {
+            if (blobs[i].Bounds.Intersect(line).Area > 0)
+            {
+                used[i] = true;
+                widths.Add(blobs[i].Bounds.Width);
+                r = r.Union(blobs[i].Bounds);
+            }
+        }
+
+        widths.Sort();
+        // 窄条宽 ≈ 条宽的 25% 分位；码内最宽的空约 4X，静区 ≥ 10X，取 6 个窄条宽作为“仍属同一个码”的最大间隙。
+        int maxGap = widths.Count > 0 ? Math.Max(3, (int)Math.Round(6 * widths[widths.Count / 4])) : Math.Max(2, seed.Width * 15 / 100);
+        bool grown = true;
         while (grown)
         {
             grown = false;
             for (int i = 0; i < blobs.Count; i++)
             {
-                if (used[i] || blobs[i].Bounds.Intersect(probe).Area == 0)
+                if (used[i])
                 {
                     continue;
                 }
 
-                used[i] = true;
-                r = r.Union(blobs[i].Bounds);
-                grown = true;
+                ImageRect bb = blobs[i].Bounds;
+                bool sameRows = bb.Y < seed.Bottom + 1 && bb.Bottom > seed.Y - 1;
+                int gap = bb.X >= r.Right ? bb.X - r.Right : r.X >= bb.Right ? r.X - bb.Right : 0;
+                if (sameRows && gap <= maxGap)
+                {
+                    used[i] = true;
+                    r = r.Union(bb);
+                    grown = true;
+                }
             }
-
-            probe = r.Height > seed.Height + 4 ? ImageRect.FromBounds(r.X - 1, seed.Y - 1, r.Right + 1, seed.Bottom + 1) : probe;
         }
 
         return r;

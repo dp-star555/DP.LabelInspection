@@ -4,6 +4,12 @@ namespace DP.LabelInspection.V2.Recipes;
 public sealed class AutoZoningOptions
 {
     /// <summary>小于该面积（像素）的孤立墨迹视为杂点/污点。</summary>
+    /// <summary>
+    /// 读不出的码也按结构分区（褪色条码的条纹、二维码的定位图形/L 形边），随后因译码失败判 NG。
+    /// 关闭后只有读得出的码才成为码区（读不出的会落入图形/文字区）。
+    /// </summary>
+    public bool DetectFadedCodes { get; set; } = true;
+
     /// <summary>先找出标签纸面，只在纸面内分区（排除底纸纹理、设备背景、黑边）。</summary>
     public bool DetectLabelRegion { get; set; } = true;
 
