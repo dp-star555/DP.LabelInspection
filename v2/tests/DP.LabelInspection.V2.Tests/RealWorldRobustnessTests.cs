@@ -159,7 +159,8 @@ public class RealWorldRobustnessTests
         InspectionReport a = await inspector.InspectAsync(new InspectionRequest(upright, recipe));
         InspectionReport b = await inspector.InspectAsync(new InspectionRequest(rotated, recipe));
         Assert.Equal(0, a.Rotation);
-        Assert.Equal(90, b.Rotation);
+        // 标签被顺时针转了 90°：检测前需再顺时针转 270° 才是正的（文字行定横竖，码的读向定正反）。
+        Assert.Equal(270, b.Rotation);
         Assert.Equal(a.Zones.Count(z => z.Kind == EZoneKind.Text), b.Zones.Count(z => z.Kind == EZoneKind.Text));
         Assert.Equal(a.Zones.First(z => z.Kind == EZoneKind.Barcode1D).Recognition!.Text, b.Zones.First(z => z.Kind == EZoneKind.Barcode1D).Recognition!.Text);
 

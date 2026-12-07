@@ -16,6 +16,12 @@ public sealed class AutoZoningOptions
     /// </summary>
     public bool DetectOrientation { get; set; } = true;
 
+    /// <summary>自动纠正小角度倾斜（±15° 内，贴标歪斜/相机安装角度）：按文字行与条码边的投影估计角度，旋正后检测。仅全自动分区且未使用整标良品模型时生效。</summary>
+    public bool Deskew { get; set; } = true;
+
+    /// <summary>噪声相对反差偏大时，找墨迹前先轻度平滑（只影响分区，不影响读码与评级）。</summary>
+    public bool Denoise { get; set; } = true;
+
     /// <summary>先找出标签纸面，只在纸面内分区（排除底纸纹理、设备背景、黑边）。</summary>
     public bool DetectLabelRegion { get; set; } = true;
 

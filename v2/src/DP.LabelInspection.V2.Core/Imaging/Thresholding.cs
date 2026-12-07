@@ -111,8 +111,10 @@ public static class Thresholding
     /// <summary>
     /// Sauvola 局部阈值（积分图实现），对光照不均更稳健。
     /// minContrast：局部窗口标准差低于该值且灰度接近背景时判为背景，避免纯白区噪声被放大。
+    /// dynamicRange：标准差的归一化尺度 R（经典取 128，假设纸/墨反差接近满量程）。
+    /// 淡墨、低反差打印时应取实际反差的一半左右，否则密集墨迹处（二维码、粗字）阈值偏低、墨迹被打碎。
     /// </summary>
-    public static BinaryMask Sauvola(GrayImage image, int window, double k = 0.25, double minContrast = 12)
+    public static BinaryMask Sauvola(GrayImage image, int window, double k = 0.25, double minContrast = 12, double dynamicRange = 128)
     {
         int w = image.Width;
         int h = image.Height;
@@ -136,7 +138,7 @@ public static class Thresholding
 
         int globalT = Otsu(Histogram(image));
         var mask = new BinaryMask(w, h);
-        for (int y = 0; y < h; y++)
+        System.Threading.Tasks.Parallel.For(0, h, y =>
         {
             int y0 = Math.Max(0, y - half);
             int y1 = Math.Min(h, y + half + 1);
@@ -159,13 +161,14 @@ public static class Thresholding
                 }
                 else
                 {
-                    double t = mean * (1 + k * (std / 128.0 - 1));
+                    // 阈值不超过局部均值：墨迹总比周围暗。R 取小值时，窗口跨到暗背景（纸边外）会让 std > R、阈值高过均值，把纸面误判成墨。
+                    double t = Math.Min(mean, mean * (1 + k * (std / dynamicRange - 1)));
                     ink = v <= t;
                 }
 
                 mask.Data[y * w + x] = ink;
             }
-        }
+        });
 
         return mask;
     }

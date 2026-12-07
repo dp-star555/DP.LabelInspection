@@ -15,21 +15,49 @@ public static class TextOrientation
     /// <summary>文字行是竖直方向时返回 true（需旋转 90° 后再分区/识别）。证据不足时返回 false。</summary>
     public static bool IsVertical(GrayImage image, LabelRegion? paper = null)
     {
-        int window = Math.Clamp(Math.Min(image.Width, image.Height) / 12, 15, 151);
-        BinaryMask ink = Thresholding.Sauvola(image, window);
-        paper?.ClearOutside(ink);
+        // 方向只需要“字符块排成行”的粗尺度信息：大图先缩小算（耗时约 1/3）。
+        // 缩小后字符可能粘连、证据变弱：横竖哪边都不占明显优势时，再用原图复核一次，不拿速度换误判。
+        int factor = Math.Max(1, Math.Min(image.Width, image.Height) / 700);
+        (double horizontal, double vertical) = LineEvidence(image, paper, factor);
+        if (factor > 1 && vertical <= 1.5 * horizontal && horizontal <= 1.5 * vertical)
+        {
+            (horizontal, vertical) = LineEvidence(image, paper, 1);
+        }
+
+        return vertical > 1.5 * horizontal && vertical > 0;
+    }
+
+    /// <summary>按 factor 缩小后统计横向/竖向成行面积（证据不足返回 0,0）。</summary>
+    private static (double Horizontal, double Vertical) LineEvidence(GrayImage image, LabelRegion? paper, int factor)
+    {
+        GrayImage small = factor > 1 ? ImageOps.Shrink(image, factor) : image;
+        int window = Math.Clamp(Math.Min(small.Width, small.Height) / 12, 15, 151);
+        BinaryMask ink = Thresholding.Sauvola(small, window);
+        if (paper != null)
+        {
+            for (int y = 0; y < ink.Height; y++)
+            {
+                for (int x = 0; x < ink.Width; x++)
+                {
+                    if (ink[x, y] && !paper.Contains(x * factor + factor / 2, y * factor + factor / 2))
+                    {
+                        ink[x, y] = false;
+                    }
+                }
+            }
+        }
         List<Blob> blobs = ConnectedComponents.Find(ink, 4, out int[] labels);
         if (blobs.Count < 6)
         {
-            return false;
+            return (0, 0);
         }
 
         // 字符尺寸有两种稳健估计：按个数的中位数（大图形、二维码不会拉大它）与按面积加权的中位数（大量碎点、杂点不会拉小它）。
         // 两个尺度都算一遍横/竖成行面积再求和，任何一种干扰只影响其中一个尺度。
-        List<Blob> shaped = blobs.Where(b => b.Bounds.Width <= 4 * b.Bounds.Height && b.Bounds.Height <= 4 * b.Bounds.Width && Math.Max(b.Bounds.Width, b.Bounds.Height) >= 6).ToList();
+        List<Blob> shaped = blobs.Where(b => b.Bounds.Width <= 4 * b.Bounds.Height && b.Bounds.Height <= 4 * b.Bounds.Width && Math.Max(b.Bounds.Width, b.Bounds.Height) >= 5).ToList();
         if (shaped.Count < 6)
         {
-            return false;
+            return (0, 0);
         }
 
         var scales = new SortedSet<double>
@@ -61,7 +89,7 @@ public static class TextOrientation
             vertical += LineArea(Morphology.Dilate(chars, 1, gap), vertical: true);
         }
 
-        return vertical > 1.5 * horizontal && vertical > 0;
+        return (horizontal, vertical);
     }
 
     private static double AreaWeightedMedianSize(List<Blob> blobs)

@@ -12,7 +12,7 @@ namespace DP.LabelInspection.V2.Engines.ZXing;
 
 /// <summary>
 /// ZXing.Net 读码适配。每次调用新建读码器（ZXing 读码器非线程安全，创建开销很小）。
-/// 先用 HybridBinarizer（局部阈值），失败再用 GlobalHistogramBinarizer，提升低对比/不均匀光照下的读出率。
+/// 先用 HybridBinarizer（局部阈值），失败再用 GlobalHistogramBinarizer，提升低对比/不均匀光照下的读出率；都失败再试反色。
 /// </summary>
 public sealed class ZxingBarcodeReader : IBarcodeReader
 {
@@ -26,11 +26,18 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
         cancellationToken.ThrowIfCancellationRequested();
         var source = new RGBLuminanceSource(image.Pixels, image.Width, image.Height, RGBLuminanceSource.BitmapFormat.Gray8);
         List<BarcodeFormat> formats = Formats(kindHint);
-        Result[]? results = Decode(source, formats, hybrid: true);
+        // 反色（浅码深底）很少见，且 TryInverted 会让整图多码读取耗时翻倍：先按正常极性读，都读不到再试反色。
+        Result[]? results = Decode(source, formats, hybrid: true, inverted: false);
         if (results == null || results.Length == 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results = Decode(source, formats, hybrid: false);
+            results = Decode(source, formats, hybrid: false, inverted: false);
+        }
+
+        if (results == null || results.Length == 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results = Decode(source, formats, hybrid: true, inverted: true);
         }
 
         if ((results == null || results.Length == 0) && (kindHint == EZoneKind.DataMatrix || kindHint == EZoneKind.Auto))
@@ -38,6 +45,37 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
             results = DecodeDataMatrixFallback(image);
         }
 
+        return ToReadings(results, image);
+    }
+
+    /// <summary>
+    /// 整图快速找码：一维码只做常规扫描（不 TryHarder，约快 10 倍），二维码照常精读，两者并行；
+    /// 都没读到时退回完整的 <see cref="Read"/>。漏掉的一维码由自动分区的条簇候选精读补回。
+    /// </summary>
+    public IReadOnlyList<BarcodeReading> ReadOverview(GrayImage image, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Result[]? linear = null;
+        Result[]? matrix = null;
+        System.Threading.Tasks.Parallel.Invoke(
+            () => linear = Decode(Source(image), LinearFormats(), hybrid: true, inverted: false, tryHarder: false),
+            () => matrix = Decode(Source(image), MatrixFormats(), hybrid: true, inverted: false, tryHarder: true));
+        Result[] results = (linear ?? Array.Empty<Result>()).Concat(matrix ?? Array.Empty<Result>()).ToArray();
+        if (results.Length == 0)
+        {
+            return Read(image, EZoneKind.Auto, cancellationToken);
+        }
+
+        return ToReadings(results, image);
+    }
+
+    private static RGBLuminanceSource Source(GrayImage image)
+    {
+        return new RGBLuminanceSource(image.Pixels, image.Width, image.Height, RGBLuminanceSource.BitmapFormat.Gray8);
+    }
+
+    private static IReadOnlyList<BarcodeReading> ToReadings(Result[]? results, GrayImage image)
+    {
         if (results == null)
         {
             return Array.Empty<BarcodeReading>();
@@ -56,19 +94,64 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
             list.Add(reading);
         }
 
+        return RemoveGhosts(list, image);
+    }
+
+    /// <summary>
+    /// ZXing 多码读取在子区域递归时偶尔把同一个二维码报在错误位置（“幻影”）。
+    /// 同内容的二维码出现多次时，逐个在其外框内重新解码核实，只保留在原位能读出来的（都核实不了则保留第一个）。
+    /// </summary>
+    private static List<BarcodeReading> RemoveGhosts(List<BarcodeReading> list, GrayImage image)
+    {
+        var duplicated = list.Where(r => !r.Symbology.IsLinear())
+            .GroupBy(r => (r.Text, r.Symbology))
+            .Where(g => g.Count() > 1)
+            .ToList();
+        foreach (var group in duplicated)
+        {
+            var verified = group.Where(r => VerifyInPlace(r, image)).ToList();
+            foreach (BarcodeReading r in group)
+            {
+                if (verified.Count > 0 ? !verified.Contains(r) : r != group.First())
+                {
+                    list.Remove(r);
+                }
+            }
+        }
+
         return list;
     }
 
-    private static Result[]? Decode(LuminanceSource source, List<BarcodeFormat> formats, bool hybrid)
+    private static bool VerifyInPlace(BarcodeReading reading, GrayImage image)
+    {
+        int pad = Math.Max(4, Math.Max(reading.Bounds.Width, reading.Bounds.Height) / 8);
+        ImageRect area = reading.Bounds.Inflate(pad, pad).ClampTo(image.Width, image.Height);
+        if (area.Width < 8 || area.Height < 8)
+        {
+            return false;
+        }
+
+        GrayImage crop = image.Crop(area);
+        var reader = new BarcodeReaderGeneric
+        {
+            Options = new DecodingOptions { TryHarder = true, PossibleFormats = Formats(reading.Symbology.ToZoneKind()) },
+        };
+        Result? r = reader.Decode(Source(crop));
+        return r != null && r.Text == reading.Text;
+    }
+
+    private static Result[]? Decode(LuminanceSource source, List<BarcodeFormat> formats, bool hybrid, bool inverted, bool tryHarder = true)
     {
         var reader = hybrid
             ? new BarcodeReaderGeneric()
             : new BarcodeReaderGeneric(null, ls => new GlobalHistogramBinarizer(ls), null);
-        reader.AutoRotate = true;
+        // 不用 ZXing.Net 的 AutoRotate：多码读取时它把旋转后读到的二维码定位点换算错位置（实测报出“幻影”码）。
+        // 二维码检测本身与方向无关；竖放一维码由 TryHarder 内部旋转处理（定位点换算正确），快速模式漏掉的由条纹候选补读。
+        reader.AutoRotate = false;
         reader.Options = new DecodingOptions
         {
-            TryHarder = true,
-            TryInverted = true,
+            TryHarder = tryHarder,
+            TryInverted = inverted,
             PossibleFormats = formats,
             ReturnCodabarStartEnd = false,
         };
@@ -132,19 +215,29 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
         return dst;
     }
 
-    private static List<BarcodeFormat> Formats(EZoneKind kind)
+    private static List<BarcodeFormat> LinearFormats()
     {
-        var linear = new List<BarcodeFormat>
+        return new List<BarcodeFormat>
         {
             BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8,
             BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.ITF, BarcodeFormat.CODABAR,
         };
+    }
+
+    private static List<BarcodeFormat> MatrixFormats()
+    {
+        return new List<BarcodeFormat> { BarcodeFormat.QR_CODE, BarcodeFormat.DATA_MATRIX, BarcodeFormat.PDF_417, BarcodeFormat.AZTEC };
+    }
+
+    private static List<BarcodeFormat> Formats(EZoneKind kind)
+    {
+        List<BarcodeFormat> linear = LinearFormats();
         return kind switch
         {
             EZoneKind.Barcode1D => linear.Append(BarcodeFormat.PDF_417).ToList(),
             EZoneKind.QrCode => new List<BarcodeFormat> { BarcodeFormat.QR_CODE },
             EZoneKind.DataMatrix => new List<BarcodeFormat> { BarcodeFormat.DATA_MATRIX, BarcodeFormat.AZTEC },
-            _ => linear.Concat(new[] { BarcodeFormat.QR_CODE, BarcodeFormat.DATA_MATRIX, BarcodeFormat.PDF_417, BarcodeFormat.AZTEC }).ToList(),
+            _ => linear.Concat(MatrixFormats()).ToList(),
         };
     }
 

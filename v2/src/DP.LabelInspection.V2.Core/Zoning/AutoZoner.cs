@@ -28,10 +28,36 @@ public sealed class AutoZoner
     )
     {
         var result = new AutoZoningResult();
+        var lap = System.Diagnostics.Stopwatch.StartNew();
+        void Mark(string stage)
+        {
+            result.Timings[stage] = Math.Round(lap.Elapsed.TotalMilliseconds, 1);
+            lap.Restart();
+        }
+
         int window = Math.Clamp(Math.Min(image.Width, image.Height) / 12, 15, 151);
-        BinaryMask ink = Thresholding.Sauvola(image, window);
         LabelRegion? paper = options.DetectLabelRegion ? labelRegion ?? LabelRegionFinder.Find(image) : null;
         result.LabelRegion = paper?.Bounds;
+
+        // 噪声相对纸/墨反差较大（高增益相机、暗光、传感器噪声）时，局部阈值会把纸面噪点当成墨迹、把笔画打碎：
+        // 只为“找墨迹”这一步做轻度平滑，读码与质量评级仍用原图。阈值按噪声/反差的相对比例，不依赖具体曝光。
+        GrayImage inkSource = image;
+        ImageRect inkArea = paper?.Bounds ?? image.Bounds;
+        int[] inkHist = Thresholding.Histogram(image, inkArea);
+        double contrast = Thresholding.Percentile(inkHist, 0.90) - Thresholding.Percentile(inkHist, 0.01);
+        // 局部阈值的反差尺度随纸/墨实际反差走（淡墨、低反差打印不至于把二维码、粗字打碎）；高反差时等同经典取值。
+        double dynamicRange = Math.Clamp(contrast / 2, 32, 128);
+        if (options.Denoise)
+        {
+            double noise = ImageOps.EstimateNoise(image, inkArea);
+            result.NoiseLevel = Math.Round(noise, 1);
+            if (contrast > 0 && noise > 0.05 * contrast)
+            {
+                inkSource = ImageOps.GaussianBlur(image, noise > 0.1 * contrast ? 1.5 : 1.0);
+            }
+        }
+
+        BinaryMask ink = Thresholding.Sauvola(inkSource, window, dynamicRange: dynamicRange);
         paper?.ClearOutside(ink);
 
         foreach (ImageRect ex in exclusions)
@@ -73,58 +99,96 @@ public sealed class AutoZoner
             return z;
         }
 
-        // 1. 可译码的码（整图多码读取）。
+        Mark("二值化/纸面");
+
+        // 读到的码 → 区域（外框按墨迹收紧；同一码被白线切成两段时并回一个区域）。返回是否新增/合并了区域。
+        bool Accept(BarcodeReading reading)
+        {
+            if (exclusions.Any(e => reading.Bounds.CoveredBy(e) > 0.5) || (paper != null && paper.Coverage(reading.Bounds) < 0.5))
+            {
+                return false;
+            }
+
+            EZoneKind kind = reading.Symbology.ToZoneKind();
+            if (kind == EZoneKind.Auto)
+            {
+                kind = EZoneKind.DataMatrix;
+            }
+
+            ImageRect bounds = RefineToInk(ink, reading.Bounds, kind == EZoneKind.Barcode1D);
+            if (kind == EZoneKind.Barcode1D && !BarStructure.LooksLinear(image, bounds))
+            {
+                // 读码器在文字行上偶然命中（常见于 UPC-E/ITF），没有条/空结构，丢弃。
+                return false;
+            }
+
+            if (result.Zones.Any(z => z.Rect.IoU(bounds) > 0.5))
+            {
+                return false;
+            }
+
+            // 同一个一维码被横向白线/划痕切成两段时，读码器会在两段上各读出一次相同内容：并回一个区域，断线交给质量检测。
+            Zone? sibling = kind == EZoneKind.Barcode1D
+                ? result.Zones.FirstOrDefault(z => z.Kind == EZoneKind.Barcode1D
+                    && result.Readings.TryGetValue(z.Id, out BarcodeReading? other)
+                    && other.Text == reading.Text && other.Symbology == reading.Symbology
+                    && AreSplitHalves(z.Rect, bounds))
+                : null;
+            if (sibling != null)
+            {
+                sibling.Rect = sibling.Rect.Union(bounds).ClampTo(image.Width, image.Height);
+                ink.Clear(bounds.Inflate(1, 1));
+                return true;
+            }
+
+            Zone zone = MakeZone(kind, bounds);
+            zone.Options.Symbology = reading.Symbology;
+            result.Zones.Add(zone);
+            result.Readings[zone.Id] = reading;
+            ink.Clear(bounds.Inflate(1, 1));
+            return true;
+        }
+
+        // 1. 可译码的码（整图快速多码读取；个别难读的一维码由第 2 步的条簇候选精读补回）。
         if (engines.BarcodeReader != null)
         {
-            IReadOnlyList<BarcodeReading> readings = engines.BarcodeReader.Read(image, EZoneKind.Auto, cancellationToken);
+            // 只在纸面（外扩一圈静区）内读码：纸面外的码本来就会被丢弃，整图多码读取的耗时随面积增长。
+            ImageRect readArea = paper == null
+                ? image.Bounds
+                : paper.Bounds.Inflate(Math.Max(16, paper.Bounds.Width / 20), Math.Max(16, paper.Bounds.Height / 20)).ClampTo(image.Width, image.Height);
+            IReadOnlyList<BarcodeReading> readings = readArea == image.Bounds
+                ? engines.BarcodeReader.ReadOverview(image, cancellationToken)
+                : engines.BarcodeReader.ReadOverview(image.Crop(readArea), cancellationToken).Select(r => r.Offset(readArea.X, readArea.Y)).ToList();
             foreach (BarcodeReading reading in readings)
             {
-                if (exclusions.Any(e => reading.Bounds.CoveredBy(e) > 0.5) || (paper != null && paper.Coverage(reading.Bounds) < 0.5))
-                {
-                    continue;
-                }
-
-                EZoneKind kind = reading.Symbology.ToZoneKind();
-                if (kind == EZoneKind.Auto)
-                {
-                    kind = EZoneKind.DataMatrix;
-                }
-
-                ImageRect bounds = RefineToInk(ink, reading.Bounds, kind == EZoneKind.Barcode1D);
-                if (kind == EZoneKind.Barcode1D && !BarStructure.LooksLinear(image, bounds))
-                {
-                    // 读码器在文字行上偶然命中（常见于 UPC-E/ITF），没有条/空结构，丢弃。
-                    continue;
-                }
-
-                if (result.Zones.Any(z => z.Rect.IoU(bounds) > 0.5))
-                {
-                    continue;
-                }
-
-                // 同一个一维码被横向白线/划痕切成两段时，读码器会在两段上各读出一次相同内容：并回一个区域，断线交给质量检测。
-                Zone? sibling = kind == EZoneKind.Barcode1D
-                    ? result.Zones.FirstOrDefault(z => z.Kind == EZoneKind.Barcode1D
-                        && result.Readings.TryGetValue(z.Id, out BarcodeReading? other)
-                        && other.Text == reading.Text && other.Symbology == reading.Symbology
-                        && AreSplitHalves(z.Rect, bounds))
-                    : null;
-                if (sibling != null)
-                {
-                    sibling.Rect = sibling.Rect.Union(bounds).ClampTo(image.Width, image.Height);
-                    ink.Clear(bounds.Inflate(1, 1));
-                    continue;
-                }
-
-                Zone zone = MakeZone(kind, bounds);
-                zone.Options.Symbology = reading.Symbology;
-                result.Zones.Add(zone);
-                result.Readings[zone.Id] = reading;
-                ink.Clear(bounds.Inflate(1, 1));
+                Accept(reading);
             }
         }
 
+        // 条簇/条纹候选：先在候选附近（含静区）精读一次，读出来就按可译码的码处理。
+        bool ReadCandidate(ImageRect candidate)
+        {
+            if (engines.BarcodeReader == null)
+            {
+                return false;
+            }
+
+            // 候选框常因褪色/模糊只覆盖条码的一部分：横向多留半个宽度，保证起止符与静区都在读码范围内。
+            int qx = Math.Max(20, candidate.Width / 2);
+            int qy = Math.Max(10, candidate.Height / 2);
+            ImageRect area = candidate.Inflate(qx, qy).ClampTo(image.Width, image.Height);
+            bool any = false;
+            foreach (BarcodeReading reading in engines.BarcodeReader.Read(image.Crop(area), EZoneKind.Barcode1D, cancellationToken))
+            {
+                any |= Accept(reading.Offset(area.X, area.Y));
+            }
+
+            return any;
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
+
+        Mark("读码");
 
         // 被白线切开的码，另一段可能没有单独读出（读码器对同内容去重）而作为条簇候选出现：并回已有的码区。
         bool MergeIntoSplitBarcode(ImageRect candidate)
@@ -149,7 +213,7 @@ public sealed class AutoZoner
                 continue;
             }
 
-            if (MergeIntoSplitBarcode(bars))
+            if (MergeIntoSplitBarcode(bars) || ReadCandidate(bars))
             {
                 continue;
             }
@@ -172,7 +236,7 @@ public sealed class AutoZoner
                     continue;
                 }
 
-                if (MergeIntoSplitBarcode(stripes))
+                if (MergeIntoSplitBarcode(stripes) || ReadCandidate(stripes))
                 {
                     continue;
                 }
@@ -185,6 +249,8 @@ public sealed class AutoZoner
 
         blobs = ConnectedComponents.Find(ink, Math.Max(1, options.NoiseArea));
         cancellationToken.ThrowIfCancellationRequested();
+
+        Mark("读不出的码(条簇/条纹)");
 
         // 3. 文字行 / 图形。
         var textHeights = blobs.Where(b => b.Bounds.Height >= options.MinTextHeight).Select(b => (double)b.Bounds.Height).ToArray();
@@ -275,6 +341,8 @@ public sealed class AutoZoner
             result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
         }
 
+        Mark("文字行/图形");
+
         // 小墨点：落在某文字行高度带内、且与该行水平相邻（≤ 1.5 字高）的是标点（句点、逗号、i 的点等）；
         // 冒号按结构认：两个大小相近、上下对齐的小点（版式上常与两侧文字隔开一段，作为对齐列）。其余才是杂墨。
         bool InTextBand(ImageRect r, double maxGap, bool allowGraphic = false)
@@ -337,6 +405,7 @@ public sealed class AutoZoner
         }
 
         result.Zones.Sort((a, b) => a.Rect.Y != b.Rect.Y ? a.Rect.Y.CompareTo(b.Rect.Y) : a.Rect.X.CompareTo(b.Rect.X));
+        Mark("杂墨/人读文字关联");
         return result;
     }
 

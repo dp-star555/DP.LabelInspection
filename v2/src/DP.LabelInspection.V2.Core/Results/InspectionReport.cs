@@ -33,8 +33,17 @@ public sealed class InspectionReport
     /// <summary>检测到的标签纸面（自动定位）；null 表示未定位到，按整图处理。</summary>
     public Imaging.ImageRect? LabelRegion { get; set; }
 
-    /// <summary>检测前把图像顺时针旋转的角度（0 或 90，自动判断文字方向）；报告中的所有坐标都已换算回原图。</summary>
+    /// <summary>各阶段耗时（毫秒，按执行顺序）：用于定位产线节拍瓶颈。</summary>
+    public Dictionary<string, double> Timings { get; set; } = new();
+
+    /// <summary>检测前把图像顺时针旋转的角度（0/90/180/270：文字行定横竖，码的读向定正反）；报告中的所有坐标都已换算回原图。</summary>
     public int Rotation { get; set; }
+
+    /// <summary>本次检测读到的码多数“倒着读”（内部用于决定是否转 180° 重检）；null 表示没有可判断的码。</summary>
+    internal bool? UpsideDown { get; set; }
+
+    /// <summary>检测前纠正的小角度倾斜（度，文字行相对水平的角度）；0 表示未纠偏。坐标同样已换算回原图。</summary>
+    public double Skew { get; set; }
 
     /// <summary>纸面灰度（用于反射率归一化）；null 表示未归一化。</summary>
     public double? PaperGray { get; set; }

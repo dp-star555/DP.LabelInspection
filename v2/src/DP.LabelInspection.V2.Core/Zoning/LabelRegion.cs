@@ -1,3 +1,4 @@
+using System;
 using DP.LabelInspection.V2.Imaging;
 
 namespace DP.LabelInspection.V2.Zoning;
@@ -16,6 +17,28 @@ public sealed class LabelRegion
     }
 
     public ImageRect Bounds { get; }
+
+    /// <summary>
+    /// 图像做了几何变换（旋正/纠偏）后，复用已找到的纸面而不是重新定位：
+    /// <paramref name="toSource"/> 把新图（<paramref name="width"/>×<paramref name="height"/>）坐标换回本区域所在图的坐标，
+    /// <paramref name="bounds"/> 为新图中的外接框。按块中心重新栅格化，之后的查询与原生区域一样快。
+    /// </summary>
+    public LabelRegion Transformed(int width, int height, ImageRect bounds, Func<int, int, (int X, int Y)> toSource)
+    {
+        int bw = Math.Max(1, (width + _scale - 1) / _scale);
+        int bh = Math.Max(1, (height + _scale - 1) / _scale);
+        var blocks = new BinaryMask(bw, bh);
+        for (int by = 0; by < bh; by++)
+        {
+            for (int bx = 0; bx < bw; bx++)
+            {
+                (int sx, int sy) = toSource(bx * _scale + _scale / 2, by * _scale + _scale / 2);
+                blocks.Data[by * bw + bx] = Contains(sx, sy);
+            }
+        }
+
+        return new LabelRegion(bounds, blocks, _scale);
+    }
 
     public bool Contains(int x, int y)
     {
@@ -44,15 +67,25 @@ public sealed class LabelRegion
 
     public void ClearOutside(BinaryMask mask)
     {
-        for (int y = 0; y < mask.Height; y++)
+        int w = mask.Width;
+        System.Threading.Tasks.Parallel.For(0, mask.Height, y =>
         {
-            for (int x = 0; x < mask.Width; x++)
+            int by = y / _scale;
+            int row = y * w;
+            if (by >= _blocks.Height)
             {
-                if (!Contains(x, y))
+                Array.Clear(mask.Data, row, w);
+                return;
+            }
+
+            for (int x = 0; x < w; x++)
+            {
+                int bx = x / _scale;
+                if (bx >= _blocks.Width || !_blocks[bx, by])
                 {
-                    mask.Data[y * mask.Width + x] = false;
+                    mask.Data[row + x] = false;
                 }
             }
-        }
+        });
     }
 }

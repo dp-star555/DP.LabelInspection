@@ -20,4 +20,10 @@ public sealed class AutoZoningResult
 
     /// <summary>分区时已经解码成功的码，按区域 ID 缓存，检测阶段直接复用，避免重复解码。</summary>
     public Dictionary<string, BarcodeReading> Readings { get; } = new();
+
+    /// <summary>自动分区内部各步骤耗时（毫秒）。</summary>
+    public Dictionary<string, double> Timings { get; } = new();
+
+    /// <summary>纸面内估计的随机噪声标准差（灰度级）；未估计时为 null。</summary>
+    public double? NoiseLevel { get; set; }
 }

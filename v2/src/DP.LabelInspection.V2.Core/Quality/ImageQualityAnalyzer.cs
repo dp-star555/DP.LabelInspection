@@ -8,6 +8,9 @@ public static class ImageQualityAnalyzer
 {
     public const double MinContrast = 25;
 
+    /// <summary>噪声标准差 / 整图反差 超过该比例判为成像噪声过大（实测 σ/反差 ≤ 6% 时分区、读码、评级都不受影响）。</summary>
+    public const double MaxNoiseRatio = 0.08;
+
     public static ImageQuality Analyze(GrayImage image)
     {
         int[] hist = Thresholding.Histogram(image);
@@ -21,8 +24,11 @@ public static class ImageQualityAnalyzer
 
         mean /= image.Pixels.Length;
         double contrast = (hi - lo) * 100.0 / 255;
+        double noise = ImageOps.EstimateNoise(image);
         return new ImageQuality
         {
+            Noise = System.Math.Round(noise, 1),
+            Noisy = hi > lo && noise > MaxNoiseRatio * (hi - lo),
             Contrast = System.Math.Round(contrast, 1),
             MeanGray = System.Math.Round(mean, 1),
             Sharpness = System.Math.Round(Gradient.LaplacianVariance(image, image.Bounds), 1),

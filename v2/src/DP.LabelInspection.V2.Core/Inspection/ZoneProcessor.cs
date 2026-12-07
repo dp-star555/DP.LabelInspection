@@ -213,7 +213,22 @@ internal sealed class ZoneProcessor
         {
             // 外扩一圈再读：用户划区常贴着码边，读码器需要静区。
             ImageRect readRect = rect.Inflate(Math.Max(8, rect.Width / 10), Math.Max(8, rect.Height / 10)).ClampTo(image.Width, image.Height);
-            readings = _engines.BarcodeReader.Read(image.Crop(readRect), kind, ct)
+            GrayImage crop = image.Crop(readRect);
+            IReadOnlyList<BarcodeReading> raw = _engines.BarcodeReader.Read(crop, kind, ct);
+            if (raw.Count == 0)
+            {
+                // 强噪声（高增益/暗光）会让读码器的二值化把条/模块打碎：轻度、中度平滑后各再试一次。只在读不出时才做，不影响正常耗时。
+                foreach (double sigma in new[] { 1.0, 1.8 })
+                {
+                    raw = _engines.BarcodeReader.Read(ImageOps.GaussianBlur(crop, sigma), kind, ct);
+                    if (raw.Count > 0)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            readings = raw
                 .Select(r => r.Offset(readRect.X, readRect.Y))
                 .Where(r => r.Bounds.CoveredBy(rect) > 0.3 || rect.Contains((int)r.Bounds.CenterX, (int)r.Bounds.CenterY))
                 .ToList();

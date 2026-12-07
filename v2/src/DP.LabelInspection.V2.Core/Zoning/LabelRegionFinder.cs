@@ -43,9 +43,12 @@ public static class LabelRegionFinder
         }
 
         int total = bw * bh;
-        var candidates = new List<(int T, double Score, BinaryMask Mask, ImageRect Box)>();
-        for (int t = 40; t <= 240; t += 4)
+        // 各阈值相互独立：并行计算（约 50 个阈值，每个一次连通域 + 填洞），再按阈值顺序汇总，结果与串行一致。
+        var thresholds = Enumerable.Range(0, 51).Select(i => 40 + 4 * i).ToArray();
+        var slots = new (int T, double Score, BinaryMask Mask, ImageRect Box)?[thresholds.Length];
+        System.Threading.Tasks.Parallel.For(0, thresholds.Length, ti =>
         {
+            int t = thresholds[ti];
             var bright = new BinaryMask(bw, bh);
             for (int i = 0; i < means.Length; i++)
             {
@@ -64,7 +67,7 @@ public static class LabelRegionFinder
 
             if (largest == null || largest.Area < total * 0.08)
             {
-                continue;
+                return;
             }
 
             ImageRect box = largest.Bounds;
@@ -72,14 +75,15 @@ public static class LabelRegionFinder
             if (edges > 1)
             {
                 // 贴两条以上图像边：是背景（或纸面已溢出视野），不是一张完整的标签。
-                continue;
+                return;
             }
 
             BinaryMask filled = FillHoles(labels, largest.Label, bw, bh, out int area);
             double rect = (double)area / box.Area;
             double score = area * rect * rect;
-            candidates.Add((t, score, filled, box));
-        }
+            slots[ti] = (t, score, filled, box);
+        });
+        var candidates = slots.Where(c => c.HasValue).Select(c => c!.Value).ToList();
 
         if (candidates.Count == 0)
         {

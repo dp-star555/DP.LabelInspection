@@ -54,71 +54,191 @@ public sealed class LabelInspector
     private async Task<InspectionReport> InspectCoreAsync(InspectionRequest request, CancellationToken ct)
     {
         InspectionRecipe r = request.Recipe;
-        GrayImage original = request.Image;
-        if (r.ZoningMode == EZoningMode.Auto && r.AutoZoning.DetectOrientation && r.LabelModel == null)
+        if (r.ZoningMode != EZoningMode.Auto || r.LabelModel != null || !(r.AutoZoning.DetectOrientation || r.AutoZoning.Deskew))
         {
-            bool vertical;
-            try
-            {
-                LabelRegion? paper = r.AutoZoning.DetectLabelRegion ? LabelRegionFinder.Find(original) : null;
-                vertical = TextOrientation.IsVertical(original, paper);
-            }
-            catch (Exception)
-            {
-                vertical = false;
-            }
+            return await InspectOnceAsync(request, ct).ConfigureAwait(false);
+        }
 
-            if (vertical)
+        // 几何归一：先按文字行判断横/竖并旋正，再纠正小角度倾斜；检测在归一后的图上做，坐标换算回原图。
+        // 文字行分不出正反：用读到的码的方向判断是否倒置，倒置则转 180° 重检一次。
+        // 同一现场的摆放方向通常固定，记住上次的结果优先尝试，稳定后不再重检。
+        GrayImage original = request.Image;
+        var geometryWatch = Stopwatch.StartNew();
+        var geometryTimings = new Dictionary<string, double>();
+        void Lap(string stage)
+        {
+            geometryTimings[stage] = Math.Round(geometryWatch.Elapsed.TotalMilliseconds, 1);
+            geometryWatch.Restart();
+        }
+
+        LabelRegion? paper0 = null;
+        bool vertical = false;
+        try
+        {
+            paper0 = r.AutoZoning.DetectLabelRegion ? LabelRegionFinder.Find(original) : null;
+            Lap("几何/纸面定位");
+            vertical = r.AutoZoning.DetectOrientation && TextOrientation.IsVertical(original, paper0);
+            Lap("几何/横竖判断");
+        }
+        catch (Exception)
+        {
+            paper0 = null;
+            vertical = false;
+        }
+
+        int turns = r.AutoZoning.DetectOrientation ? (vertical ? _preferredTurns[1] : _preferredTurns[0]) : 0;
+        InspectionReport rep = await InspectGeometryAsync(request, paper0, turns, geometryTimings, ct).ConfigureAwait(false);
+        if (r.AutoZoning.DetectOrientation && rep.UpsideDown == true)
+        {
+            int flipped = (turns + 2) % 4;
+            InspectionReport again = await InspectGeometryAsync(request, paper0, flipped, geometryTimings, ct).ConfigureAwait(false);
+            // 转过来后码的方向应当变正；否则（码本身印反、读码异常）保留第一次的结果。
+            if (again.UpsideDown != true)
             {
-                // 整张标签转了 90°：旋正后检测，再把坐标换算回原图（界面叠加显示仍用原图）。
-                var sw = Stopwatch.StartNew();
-                InspectionReport rotated = await InspectOnceAsync(new InspectionRequest(ImageOps.Rotate90(original), r, request.Job), ct).ConfigureAwait(false);
-                UnrotateReport(rotated, original);
-                rotated.ElapsedMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
-                return rotated;
+                again.ElapsedMs = Math.Round(again.ElapsedMs + rep.ElapsedMs, 1);
+                again.Timings["几何/倒置重检(前一次)"] = rep.ElapsedMs;
+                rep = again;
+                turns = flipped;
             }
         }
 
-        return await InspectOnceAsync(request, ct).ConfigureAwait(false);
+        if (r.AutoZoning.DetectOrientation && rep.UpsideDown != null)
+        {
+            _preferredTurns[turns % 2] = turns;
+        }
+
+        return rep;
     }
 
-    private static void UnrotateReport(InspectionReport report, GrayImage original)
+    /// <summary>按给定 90° 倍数旋正 + 小角度纠偏后检测一次，结果坐标换回原图。</summary>
+    private async Task<InspectionReport> InspectGeometryAsync(InspectionRequest request, LabelRegion? paper0, int turns, Dictionary<string, double> geometryTimings, CancellationToken ct)
     {
-        int h = original.Height;
-        ImageRect Map(ImageRect x)
+        InspectionRecipe r = request.Recipe;
+        GrayImage original = request.Image;
+        int ow = original.Width;
+        int oh = original.Height;
+        var watch = Stopwatch.StartNew();
+        var timings = new Dictionary<string, double>(geometryTimings);
+        void Lap(string stage)
         {
-            return ImageOps.UnrotateRect90(x, h);
+            timings[stage] = Math.Round(watch.Elapsed.TotalMilliseconds, 1);
+            watch.Restart();
         }
 
+        GrayImage work = original;
+        double skew = 0;
+        LabelRegion? paper = paper0;
+        try
+        {
+            if (turns != 0)
+            {
+                work = ImageOps.RotateQuarter(original, turns);
+                // 纸面不重新定位：把原图上找到的纸面按同样的旋转映射过来。
+                paper = paper0?.Transformed(work.Width, work.Height, ImageOps.RotateRect(paper0.Bounds, turns, ow, oh), (x, y) => ImageOps.UnrotatePoint(x, y, turns, ow, oh));
+                Lap("几何/旋正");
+            }
+
+            if (r.AutoZoning.Deskew)
+            {
+                skew = SkewEstimator.Estimate(work, paper);
+                Lap("几何/倾斜估计");
+                if (Math.Abs(skew) >= MinDeskewDegrees)
+                {
+                    work = ImageOps.Deskew(work, skew);
+                    if (paper != null)
+                    {
+                        double c = Math.Cos(skew * Math.PI / 180);
+                        double s = Math.Sin(skew * Math.PI / 180);
+                        double cx = work.Width / 2.0;
+                        double cy = work.Height / 2.0;
+                        ImageRect bounds = ImageOps.UndeskewRect(paper.Bounds, -skew, work.Width, work.Height);
+                        paper = paper.Transformed(work.Width, work.Height, bounds, (x, y) =>
+                        {
+                            double dx = x - cx;
+                            double dy = y - cy;
+                            return ((int)Math.Round(c * dx - s * dy + cx), (int)Math.Round(s * dx + c * dy + cy));
+                        });
+                    }
+
+                    Lap("几何/纠偏重采样");
+                }
+                else
+                {
+                    skew = 0;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            work = original;
+            turns = 0;
+            skew = 0;
+            paper = paper0;
+        }
+
+        double geometryMs = timings.Values.Sum();
+        var readings = new List<BarcodeReading>();
+        InspectionReport rep = await InspectOnceAsync(new InspectionRequest(work, r, request.Job) { KnownLabelRegion = paper, CapturedReadings = readings }, ct).ConfigureAwait(false);
+        rep.UpsideDown = CodeOrientation.IsUpsideDown(readings);
+        if (turns != 0 || skew != 0)
+        {
+            int ww = work.Width;
+            int wh = work.Height;
+            double sk = skew;
+            int t = turns;
+            MapReport(rep, x =>
+            {
+                ImageRect m = sk != 0 ? ImageOps.UndeskewRect(x, sk, ww, wh) : x;
+                return t != 0 ? ImageOps.UnrotateRect(m, t, ow, oh).ClampTo(ow, oh) : m;
+            });
+            rep.Rotation = turns * 90;
+            rep.Skew = skew;
+            rep.ImageWidth = ow;
+            rep.ImageHeight = oh;
+        }
+
+        rep.Timings = timings.Concat(rep.Timings).ToDictionary(kv => kv.Key, kv => kv.Value);
+        rep.ElapsedMs = Math.Round(rep.ElapsedMs + geometryMs, 1);
+        return rep;
+    }
+
+    /// <summary>
+    /// 每个方向轴（0＝文字横排，1＝竖排）上次确认的旋转（0/2 或 1/3 个 90°）。
+    /// 同一台设备的摆放方向基本固定：优先尝试上次的方向，只有判断为倒置时才多检一次。
+    /// </summary>
+    private readonly int[] _preferredTurns = { 0, 1 };
+
+    /// <summary>小于该角度的倾斜不纠正（插值本身会让边缘变软，得不偿失）。</summary>
+    private const double MinDeskewDegrees = 0.3;
+
+    private static void MapReport(InspectionReport report, Func<ImageRect, ImageRect> map)
+    {
         void MapFindings(List<Finding> findings)
         {
             foreach (Finding f in findings)
             {
                 if (f.Rect is ImageRect fr)
                 {
-                    f.Rect = Map(fr);
+                    f.Rect = map(fr);
                 }
             }
         }
 
-        report.Rotation = 90;
-        report.ImageWidth = original.Width;
-        report.ImageHeight = original.Height;
         if (report.LabelRegion is ImageRect lr)
         {
-            report.LabelRegion = Map(lr);
+            report.LabelRegion = map(lr);
         }
 
         MapFindings(report.Findings);
         foreach (ZoneResult z in report.Zones)
         {
-            z.Rect = Map(z.Rect);
+            z.Rect = map(z.Rect);
             MapFindings(z.Findings);
             if (z.Recognition != null)
             {
                 foreach (TextLineReading line in z.Recognition.Lines)
                 {
-                    line.Rect = Map(line.Rect);
+                    line.Rect = map(line.Rect);
                 }
             }
         }
@@ -163,10 +283,22 @@ public sealed class LabelInspector
                 return Finish(report, sw);
             }
 
+            var lap = Stopwatch.StartNew();
+            void Mark(string stage)
+            {
+                report.Timings[stage] = Math.Round(lap.Elapsed.TotalMilliseconds, 1);
+                lap.Restart();
+            }
+
             report.ImageQuality = ImageQualityAnalyzer.Analyze(image);
             if (!report.ImageQuality.Adequate)
             {
                 report.Findings.Add(new Finding("image_poor", recipe.Policy.PoorImage, $"整图对比度 {report.ImageQuality.Contrast:F0}% 过低，检查光源/曝光"));
+            }
+
+            if (report.ImageQuality.Noisy)
+            {
+                report.Findings.Add(new Finding("image_noisy", recipe.Policy.PoorImage, $"图像噪声大（σ≈{report.ImageQuality.Noise:F0} 灰度级），读码/文字评级可能受影响：检查相机增益、曝光时间与光源亮度"));
             }
 
             if (needsGeometry && recipe.Anchor.Enabled)
@@ -184,8 +316,11 @@ public sealed class LabelInspector
                 report.OffsetY = m.Y - recipe.Anchor.Rect.Y;
             }
 
+            Mark("成像质量/锚点");
+
             // 纸面定位 + 纸面亮度：自动分区只在纸面内进行；未标定时按纸面亮度归一化反射率，适应不同曝光与相机。
-            LabelRegion? paper = recipe.AutoZoning.DetectLabelRegion || recipe.Grading.NormalizeToPaper ? LabelRegionFinder.Find(image) : null;
+            LabelRegion? paper = request.KnownLabelRegion
+                ?? (recipe.AutoZoning.DetectLabelRegion || recipe.Grading.NormalizeToPaper ? LabelRegionFinder.Find(image) : null);
             report.LabelRegion = paper?.Bounds;
             GradingProfile grading = recipe.Grading;
             if (!grading.Calibration.Enabled && grading.NormalizeToPaper)
@@ -196,6 +331,7 @@ public sealed class LabelInspector
                 report.PaperGray = grading == recipe.Grading ? null : paperGray;
             }
 
+            Mark("纸面定位");
             ct.ThrowIfCancellationRequested();
             var zones = new List<Zone>();
             var cache = new Dictionary<string, BarcodeReading>();
@@ -216,11 +352,19 @@ public sealed class LabelInspector
                     ? recipe.Zones.Select(z => z.Rect.Offset(report.OffsetX, report.OffsetY)).ToList()
                     : recipe.Zones.Where(z => z.Kind == EZoneKind.Ignore).Select(z => z.Rect).ToList();
                 AutoZoningResult auto = new AutoZoner().Propose(image, exclusions, recipe.AutoZoning, _engines, ct, paper);
+                foreach (KeyValuePair<string, double> t in auto.Timings)
+                {
+                    report.Timings["自动分区/" + t.Key] = t.Value;
+                }
+
+                Mark("自动分区");
                 zones.AddRange(auto.Zones);
                 foreach (var kv in auto.Readings)
                 {
                     cache[kv.Key] = kv.Value;
                 }
+
+                request.CapturedReadings?.AddRange(auto.Readings.Values);
 
                 hri.AddRange(auto.HumanReadableLinks);
                 report.Findings.AddRange(auto.Findings);
@@ -231,6 +375,9 @@ public sealed class LabelInspector
             }
 
             report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, grading, ct).ConfigureAwait(false);
+            Mark("区域识别与评级");
+            AttributeImagingProblems(image, paper, recipe, report);
+            Mark("成像问题归因");
             if (recipe.LabelModel != null)
             {
                 // 可变内容（码、码的人读文字、绑定了下发数据的区域）每张不同，由读码/绑定/质量评分负责，不参与整标比对。
@@ -241,9 +388,11 @@ public sealed class LabelInspector
                     .Select(z => z.Rect.Inflate(6, 6))
                     .ToList();
                 report.Zones.Add(CompareWithGoodLabels(image, recipe, grading, paper, variable));
+                Mark("整标良品比对");
             }
 
             BindingEvaluator.Evaluate(recipe, recipe.Bindings, hri, report.Zones, request.Job, report);
+            Mark("数据绑定");
 
             if (recipe.ZoningMode != EZoningMode.Manual && recipe.AutoZoning.UnmatchedObjectVerdict != EVerdict.Pass)
             {
@@ -269,6 +418,52 @@ public sealed class LabelInspector
         }
 
         return Finish(report, sw);
+    }
+
+    /// <summary>
+    /// 成像问题与印刷问题分开：局部反光处的区域、以及整图对比度不足/噪声过大时的评级不合格，
+    /// 降为“成像差，需人工确认”（Policy.PoorImage），并在发现里注明原因，避免把相机/光源问题判成印刷不良。
+    /// </summary>
+    private static void AttributeImagingProblems(GrayImage image, LabelRegion? paper, InspectionRecipe recipe, InspectionReport report)
+    {
+        EVerdict poor = recipe.Policy.PoorImage;
+        List<ImageRect> glare = GlareDetector.Find(image, paper);
+        foreach (ImageRect g in glare)
+        {
+            report.Findings.Add(new Finding("image_glare", poor, "局部反光/过曝：该处印刷内容被洗白，检查光源角度或加偏振/漫射", g));
+        }
+
+        bool globalPoor = report.ImageQuality is { } iq && (!iq.Adequate || iq.Noisy);
+        if (poor >= EVerdict.Fail || (!globalPoor && glare.Count == 0))
+        {
+            return;
+        }
+
+        foreach (ZoneResult z in report.Zones)
+        {
+            bool inGlare = glare.Any(g => g.Intersect(z.Rect).Area > 0.02 * z.Rect.Area);
+            bool changed = false;
+            foreach (Finding f in z.Findings.Where(f => f.Verdict == EVerdict.Fail))
+            {
+                if (inGlare)
+                {
+                    f.Verdict = poor;
+                    f.Message += "（该区域有反光，可能是成像问题）";
+                    changed = true;
+                }
+                else if (globalPoor && f.Code == "quality_below_min")
+                {
+                    f.Verdict = poor;
+                    f.Message += "（整图成像差，评级仅供参考）";
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                z.ComputeVerdict();
+            }
+        }
     }
 
     private static ZoneResult CompareWithGoodLabels(GrayImage image, InspectionRecipe recipe, GradingProfile grading, LabelRegion? paper, IReadOnlyList<ImageRect> variable)

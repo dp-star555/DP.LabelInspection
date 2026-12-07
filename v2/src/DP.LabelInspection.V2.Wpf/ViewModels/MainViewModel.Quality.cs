@@ -91,6 +91,28 @@ public sealed partial class MainViewModel
         }
     }
 
+    public bool Deskew
+    {
+        get { return _recipe.AutoZoning.Deskew; }
+        set
+        {
+            _recipe.AutoZoning.Deskew = value;
+            MarkDirty();
+            Raise();
+        }
+    }
+
+    public bool Denoise
+    {
+        get { return _recipe.AutoZoning.Denoise; }
+        set
+        {
+            _recipe.AutoZoning.Denoise = value;
+            MarkDirty();
+            Raise();
+        }
+    }
+
     public ICommand ResetThresholdsCommand { get; private set; } = null!;
 
     public bool CalibrationEnabled
@@ -154,6 +176,7 @@ public sealed partial class MainViewModel
     {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DP.LabelInspection.V2", "glyphs");
         _glyphStore = new GlyphLibraryStore(root);
+        InvalidateInspector();
         CaptureGlyphsCommand = new RelayCommand(CaptureGlyphs, () => !IsBusy && SelectedZone != null && _gray != null);
         UseLatestGlyphsCommand = new RelayCommand(UseLatestGlyphs, () => !IsBusy && SelectedZone != null && SelectedZone.GlyphLibraryId.Length > 0);
         UnbindGlyphsCommand = new RelayCommand(() => SelectedZone?.SetGlyphBinding(null, 0), () => !IsBusy && SelectedZone != null && SelectedZone.GlyphLibraryId.Length > 0);

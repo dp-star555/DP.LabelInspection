@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 极限工况模拟与性能基准：合成标签 → 施加各类成像退化/缺陷 → 全流程检测 → 统计检出/误报/耗时。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>DP.LabelInspection.V2.Bench</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 复用测试工程的合成标签与测试用字符识别（链接源码，不引用测试程序集）。 -->
+    <Compile Include="../../tests/DP.LabelInspection.V2.Tests/TestSupport/BitmapFont.cs" Link="TestSupport/BitmapFont.cs" />
+    <Compile Include="../../tests/DP.LabelInspection.V2.Tests/TestSupport/FontRecognizer.cs" Link="TestSupport/FontRecognizer.cs" />
+    <Compile Include="../../tests/DP.LabelInspection.V2.Tests/TestSupport/LabelFactory.cs" Link="TestSupport/LabelFactory.cs" />
+    <Compile Include="../../tests/DP.LabelInspection.V2.Tests/TestSupport/StandardLayout.cs" Link="TestSupport/StandardLayout.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+    <ProjectReference Include="../../src/DP.LabelInspection.V2.Engines.ZXing/DP.LabelInspection.V2.Engines.ZXing.csproj" />
+  </ItemGroup>
+</Project>

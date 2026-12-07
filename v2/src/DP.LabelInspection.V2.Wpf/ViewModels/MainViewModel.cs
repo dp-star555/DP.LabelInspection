@@ -108,11 +108,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<BindingViewModel> Bindings { get; } = new();
 
-    public ObservableCollection<ResultRow> Results { get; } = new();
+    public BulkObservableCollection<ResultRow> Results { get; } = new();
 
-    public ObservableCollection<OverlayMarker> Overlays { get; } = new();
+    public BulkObservableCollection<OverlayMarker> Overlays { get; } = new();
 
-    public ObservableCollection<MetricRow> SelectedMetrics { get; } = new();
+    public BulkObservableCollection<MetricRow> SelectedMetrics { get; } = new();
 
     public ObservableCollection<string> QueueItems { get; } = new();
 
@@ -431,6 +431,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set { Set(ref _status, value); }
     }
 
+    private string _timingText = "";
+
+    /// <summary>最近一次检测的各阶段耗时（状态栏悬停显示），用于现场定位慢在哪一步。</summary>
+    public string TimingText
+    {
+        get { return _timingText; }
+        private set { Set(ref _timingText, value); }
+    }
+
     public bool IsBusy
     {
         get { return _isBusy; }
@@ -487,6 +496,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         get { return _useQueue; }
         set { Set(ref _useQueue, value); }
+    }
+
+    private LabelInspector? _inspector;
+
+    /// <summary>
+    /// 复用同一个检测器（不是每次检测新建）：它会记住现场的摆放方向等自适应状态，稳定后不再重复判断。
+    /// 引擎变化（加载模型、切换字形库）时重建。
+    /// </summary>
+    private LabelInspector Inspector
+    {
+        get { return _inspector ??= new LabelInspector(CreateEngines()); }
+    }
+
+    private void InvalidateInspector()
+    {
+        _inspector = null;
     }
 
     public InspectionEngines CreateEngines()
@@ -794,7 +819,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Warnings.Add(w);
         }
 
-        foreach (string p in new[] { nameof(Title), nameof(RecipeName), nameof(ZoningMode), nameof(ModeHint), nameof(AnchorEnabled), nameof(AnchorText), nameof(AnchorSearchRadius), nameof(MissingJobDataVerdict), nameof(UnmatchedObjectVerdict), nameof(StrayInkArea), nameof(AutoMinGrade), nameof(ZoneTimeoutMs), nameof(LabelModelText), nameof(DetectLabelRegion), nameof(DetectFadedCodes), nameof(DetectOrientation) })
+        foreach (string p in new[] { nameof(Title), nameof(RecipeName), nameof(ZoningMode), nameof(ModeHint), nameof(AnchorEnabled), nameof(AnchorText), nameof(AnchorSearchRadius), nameof(MissingJobDataVerdict), nameof(UnmatchedObjectVerdict), nameof(StrayInkArea), nameof(AutoMinGrade), nameof(ZoneTimeoutMs), nameof(LabelModelText), nameof(DetectLabelRegion), nameof(DetectFadedCodes), nameof(DetectOrientation), nameof(Deskew), nameof(Denoise) })
         {
             Raise(p);
         }
@@ -853,6 +878,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _detector?.Dispose();
             _recognizer = r;
             _detector = d;
+            InvalidateInspector();
             Status = "模型加载完成";
         }
         finally
@@ -934,11 +960,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Status = "检测中…";
         try
         {
-            var inspector = new LabelInspector(CreateEngines());
-            InspectionReport report = await inspector.InspectAsync(new InspectionRequest(_gray, snapshot, job), _cts.Token);
+            InspectionReport report = await Inspector.InspectAsync(new InspectionRequest(_gray, snapshot, job), _cts.Token);
             ShowReport(report);
             TrySaveReport(report);
-            Status = $"检测完成：{VerdictToTextConverter.For(report.Verdict)}  {report.ElapsedMs:F0} ms" + (job != null ? $"  数据 {job.JobId}" : "  （无下发数据）");
+            string geometry = (report.Rotation != 0 ? $"  旋正 {report.Rotation}°" : "") + (report.Skew != 0 ? $"  纠偏 {report.Skew:+0.0;-0.0}°" : "");
+            Status = $"检测完成：{VerdictToTextConverter.For(report.Verdict)}  {report.ElapsedMs:F0} ms{geometry}" + (job != null ? $"  数据 {job.JobId}" : "  （无下发数据）");
+            TimingText = string.Join(Environment.NewLine, report.Timings.Select(t => $"{t.Key}: {t.Value:F0} ms"));
         }
         catch (OperationCanceledException)
         {
@@ -965,7 +992,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             GrayImage gray = _gray;
             InspectionRecipe recipe = _recipe;
-            AutoZoningResult result = await Task.Run(() => new LabelInspector(CreateEngines()).ProposeZones(gray, recipe));
+            LabelInspector inspector = Inspector;
+            AutoZoningResult result = await Task.Run(() => inspector.ProposeZones(gray, recipe));
             if (result.Zones.Count == 0)
             {
                 Status = "未发现可分区的内容";
@@ -1028,18 +1056,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         _cts = new CancellationTokenSource();
         var counts = new Dictionary<EVerdict, int>();
-        var inspector = new LabelInspector(CreateEngines());
+        LabelInspector inspector = Inspector;
         string outDir = Path.Combine(dlg.FolderName, "reports-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        // 流水线：检测第 i 张时后台已在解码第 i+1 张；报告写盘也放后台，批量吞吐取决于检测本身。
+        static Task<GrayImage> LoadAsync(string file)
+        {
+            return Task.Run(() => WpfImageConverter.ToGray(WpfImageConverter.LoadBitmap(file)));
+        }
+
+        var saves = new List<Task>();
         try
         {
+            Task<GrayImage>? next = LoadAsync(files[0]);
             for (int i = 0; i < files.Length; i++)
             {
                 _cts.Token.ThrowIfCancellationRequested();
                 Status = $"批量 {i + 1}/{files.Length}: {Path.GetFileName(files[i])}";
+                Task<GrayImage> current = next!;
+                next = i + 1 < files.Length ? LoadAsync(files[i + 1]) : null;
                 InspectionReport report;
                 try
                 {
-                    GrayImage gray = await Task.Run(() => WpfImageConverter.ToGray(WpfImageConverter.LoadBitmap(files[i])));
+                    GrayImage gray = await current;
                     JobData? job = UseQueue ? TakeJobData() : null;
                     report = await inspector.InspectAsync(new InspectionRequest(gray, snapshot, job), _cts.Token);
                 }
@@ -1055,9 +1093,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
 
                 counts[report.Verdict] = counts.GetValueOrDefault(report.Verdict) + 1;
-                RecipeStore.SaveReport(report, Path.Combine(outDir, Path.GetFileNameWithoutExtension(files[i]) + ".json"));
+                string target = Path.Combine(outDir, Path.GetFileNameWithoutExtension(files[i]) + ".json");
+                saves.Add(Task.Run(() => RecipeStore.SaveReport(report, target)));
             }
 
+            await Task.WhenAll(saves);
             Status = $"批量完成 {files.Length} 张：" + string.Join("  ", counts.OrderBy(k => k.Key).Select(k => VerdictToTextConverter.For(k.Key) + " " + k.Value)) + $"  报告：{outDir}";
         }
         catch (OperationCanceledException)
@@ -1086,14 +1126,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ShowReport(InspectionReport report)
     {
-        ClearResults();
+        // 先在内存里组好所有行和标记，再整批替换：几百个区域时界面只重排一次。
+        foreach (ZoneViewModel z in Zones)
+        {
+            z.ClearResult();
+        }
+
         Report = report;
+        var rows = new List<ResultRow>();
+        var markers = new List<OverlayMarker>();
         var zoneById = Zones.ToDictionary(z => z.Id);
         foreach (ZoneResult zr in report.Zones)
         {
             string quality = zr.Quality == null ? "" : $"{zr.Quality.Letter} / {zr.Quality.Score:F0}";
             string msg = string.Join("；", zr.Findings.Where(f => f.Verdict != EVerdict.Pass).Select(f => f.Message));
-            Results.Add(new ResultRow
+            rows.Add(new ResultRow
             {
                 Category = zr.Origin == EZoneOrigin.Auto ? "自动区域" : "区域",
                 Name = zr.Name,
@@ -1112,7 +1159,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Overlays.Add(new OverlayMarker
+                markers.Add(new OverlayMarker
                 {
                     X = zr.Rect.X,
                     Y = zr.Rect.Y,
@@ -1126,13 +1173,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             foreach (Finding f in zr.Findings.Where(f => f.Rect.HasValue && f.Verdict >= EVerdict.Review && f.Rect.Value != zr.Rect))
             {
-                AddFindingMarker(f);
+                markers.Add(FindingMarker(f));
             }
         }
 
         foreach (BindingResult b in report.Bindings)
         {
-            Results.Add(new ResultRow
+            rows.Add(new ResultRow
             {
                 Category = "绑定",
                 Name = b.BindingName,
@@ -1148,23 +1195,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         foreach (Finding f in report.Findings)
         {
-            Results.Add(new ResultRow { Category = "全局", Name = f.Code, Verdict = f.Verdict, Message = f.Message });
+            rows.Add(new ResultRow { Category = "全局", Name = f.Code, Verdict = f.Verdict, Message = f.Message });
             if (f.Rect.HasValue)
             {
-                AddFindingMarker(f);
+                markers.Add(FindingMarker(f));
             }
         }
 
+        Results.ReplaceAll(rows);
+        Overlays.ReplaceAll(markers);
         if (SelectedZone != null)
         {
             ShowMetricsFor(SelectedZone.Id);
         }
+        else
+        {
+            SelectedMetrics.ReplaceAll(Array.Empty<MetricRow>());
+        }
     }
 
-    private void AddFindingMarker(Finding f)
+    private static OverlayMarker FindingMarker(Finding f)
     {
         ImageRect r = f.Rect!.Value;
-        Overlays.Add(new OverlayMarker
+        return new OverlayMarker
         {
             X = r.X - 2,
             Y = r.Y - 2,
@@ -1172,22 +1225,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Height = r.Height + 4,
             Stroke = VerdictToBrushConverter.For(f.Verdict),
             Label = f.Message,
-        });
+        };
     }
 
     private void ShowMetricsFor(string? zoneId)
     {
-        SelectedMetrics.Clear();
         ZoneResult? zr = _report?.Zones.FirstOrDefault(z => z.ZoneId == zoneId);
         if (zr?.Quality == null)
         {
+            SelectedMetrics.ReplaceAll(Array.Empty<MetricRow>());
             return;
         }
 
-        SelectedMetrics.Add(new MetricRow { Name = "综合", Value = $"{zr.Quality.Score:F0} 分", Grade = zr.Quality.Letter.ToString(), Note = zr.Quality.Method });
+        var metrics = new List<MetricRow>();
+        metrics.Add(new MetricRow { Name = "综合", Value = $"{zr.Quality.Score:F0} 分", Grade = zr.Quality.Letter.ToString(), Note = zr.Quality.Method });
         foreach (QualityMetric m in zr.Quality.Metrics)
         {
-            SelectedMetrics.Add(new MetricRow
+            metrics.Add(new MetricRow
             {
                 Name = m.Name,
                 Value = m.Applicable ? $"{m.Value:0.###} {m.Unit}" : "不可测",
@@ -1195,19 +1249,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Note = m.Note ?? "",
             });
         }
+
+        SelectedMetrics.ReplaceAll(metrics);
     }
 
+    /// <summary>报告自动存档放到后台线程（JSON 序列化 + 写盘可达几十毫秒，不占用界面线程）。</summary>
     private void TrySaveReport(InspectionReport report)
     {
-        try
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DP.LabelInspection.V2", "reports", DateTime.Now.ToString("yyyyMMdd"));
+        string file = Path.Combine(dir, $"{DateTime.Now:HHmmss}-{report.Id}.json");
+        System.Windows.Threading.Dispatcher ui = System.Windows.Application.Current.Dispatcher;
+        _ = Task.Run(() =>
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DP.LabelInspection.V2", "reports", DateTime.Now.ToString("yyyyMMdd"));
-            RecipeStore.SaveReport(report, Path.Combine(dir, $"{DateTime.Now:HHmmss}-{report.Id}.json"));
-        }
-        catch (Exception ex)
-        {
-            Warnings.Add("报告自动保存失败：" + ex.Message);
-        }
+            try
+            {
+                RecipeStore.SaveReport(report, file);
+            }
+            catch (Exception ex)
+            {
+                ui.BeginInvoke(() => Warnings.Add("报告自动保存失败：" + ex.Message));
+            }
+        });
     }
 
     private void ExportReport()

@@ -41,7 +41,7 @@
 
         <StatusBar DockPanel.Dock="Bottom">
             <StatusBarItem>
-                <TextBlock Text="{Binding Status}" />
+                <TextBlock Text="{Binding Status}" ToolTip="{Binding TimingText}" ToolTipService.ShowDuration="60000" />
             </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Right">
                 <TextBlock Text="{Binding ReportSummary}" Foreground="#555" />
@@ -77,7 +77,9 @@
                     </StackPanel>
                 </Border>
                 <DataGrid Grid.Column="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" AutoGenerateColumns="False"
-                          IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False">
+                          IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
+                          EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
                     <DataGrid.RowStyle>
                         <Style TargetType="DataGridRow">
                             <Style.Triggers>
@@ -381,7 +383,9 @@
                                 <StackPanel IsEnabled="{Binding IsEditable}">
                                     <CheckBox Content="先定位标签纸面，只在纸面内分区（排除底纸/设备背景）" IsChecked="{Binding DetectLabelRegion}" Margin="0,2" />
                                     <CheckBox Content="读不出的码按结构分区并判 NG（褪色条码、污损二维码）" IsChecked="{Binding DetectFadedCodes}" Margin="0,2" />
-                                    <CheckBox Content="自动判断文字方向，标签转 90° 时旋正后检测" IsChecked="{Binding DetectOrientation}" Margin="0,2" />
+                                    <CheckBox Content="自动判断方向，标签转 90°/180°/270° 时旋正后检测（同一现场会记住方向）" IsChecked="{Binding DetectOrientation}" Margin="0,2" />
+                                    <CheckBox Content="自动纠正小角度倾斜（±15°，贴标歪斜/相机角度）" IsChecked="{Binding Deskew}" Margin="0,2" />
+                                    <CheckBox Content="噪声大时先轻度平滑再分区（高增益/暗光相机）" IsChecked="{Binding Denoise}" Margin="0,2" />
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="整标良品比对（多张良品训练）">
