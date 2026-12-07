@@ -32,7 +32,7 @@ internal sealed class ZoneProcessor
         _grading = grading ?? GradingProfile.Default;
     }
 
-    public ZoneResult Process(GrayImage image, Zone zone, BarcodeReading? cached, CancellationToken ct)
+    public ZoneResult Process(GrayImage image, Zone zone, BarcodeReading? cached, CancellationToken ct, IReadOnlyList<ImageRect>? neighbors = null)
     {
         var result = new ZoneResult
         {
@@ -86,7 +86,7 @@ internal sealed class ZoneProcessor
             case EZoneKind.Barcode1D:
             case EZoneKind.QrCode:
             case EZoneKind.DataMatrix:
-                ProcessCode(image, zone, kind, rect, tasks, cached, result, ct);
+                ProcessCode(image, zone, kind, rect, tasks, cached, result, neighbors ?? Array.Empty<ImageRect>(), ct);
                 break;
             case EZoneKind.Blank:
                 result.Quality = new BlankAreaGrader(_grading).Grade(image, rect, zone.Options.MaxSpotArea, result.Findings);
@@ -197,7 +197,7 @@ internal sealed class ZoneProcessor
         result.Quality!.AddAndRecompute(metric);
     }
 
-    private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, CancellationToken ct)
+    private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, IReadOnlyList<ImageRect> neighbors, CancellationToken ct)
     {
         List<BarcodeReading> readings;
         if (cached != null)
@@ -262,7 +262,7 @@ internal sealed class ZoneProcessor
             }
             else
             {
-                result.Quality = new MatrixCodeGrader(_grading).Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
+                result.Quality = new MatrixCodeGrader(_grading) { LayoutObstacles = neighbors }.Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
             }
         }
     }

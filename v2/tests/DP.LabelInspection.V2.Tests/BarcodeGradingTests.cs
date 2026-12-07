@@ -60,12 +60,13 @@ public class BarcodeGradingTests
     public void Voids_in_bars_raise_defects()
     {
         GrayImage img = LabelFactory.Blank();
-        ImageRect r = LabelFactory.DrawCode128(img, "AB12345", 100, 100, module: 4);
+        ImageRect r = LabelFactory.DrawCode128(img, "AB12345", 100, 100, module: 6);
         // 宽条中部墨淡（缺墨但未断开）：反射率出现凹陷，但仍低于全局阈值。
+        // 模块宽 6px：分辨率足够定级（< 5px 时缺陷度只作参考，见 Low_resolution_barcode_is_not_graded_on_modulation）。
         for (int x = r.X + 1; x < r.Right - 1; x++)
         {
             bool inWideBar = img[x - 1, r.Y] < 128 && img[x, r.Y] < 128 && img[x + 1, r.Y] < 128;
-            if (!inWideBar || x % 3 != 0)
+            if (!inWideBar || x % 4 != 0)
             {
                 continue;
             }
@@ -73,6 +74,7 @@ public class BarcodeGradingTests
             for (int y = r.Y; y < r.Bottom; y++)
             {
                 img[x, y] = 100;
+                img[x + 1, y] = 100;
             }
         }
 
@@ -159,5 +161,20 @@ public class BarcodeGradingTests
         QualityResult q = new MatrixCodeGrader().Grade(img, r, reading, true, true, new List<Finding>());
         Dump(q);
         Assert.True(q.Metrics.Single(m => m.Key == "symbol_contrast").Grade <= 1);
+    }
+
+    [Fact]
+    public void Low_resolution_barcode_is_not_graded_on_modulation()
+    {
+        // 模块宽 < 5px 时调制比/缺陷度/可译码度主要反映采样而非印刷：只作参考，不让良品因相机分辨率被判 NG。
+        GrayImage img = LabelFactory.Blank();
+        ImageRect r = LabelFactory.DrawCode128(img, "AB12345", 100, 100, module: 3);
+        var findings = new List<Finding>();
+        QualityResult q = new LinearBarcodeGrader().Grade(img, r, true, EBarcodeSymbology.Code128, false, findings);
+        Dump(q);
+        Assert.Contains("分辨率不足", q.Method);
+        Assert.True(q.Metrics.Single(m => m.Key == "modulation").Informational);
+        Assert.True(q.Metrics.Single(m => m.Key == "defects").Informational);
+        Assert.Equal(EGrade.A, q.Letter);
     }
 }

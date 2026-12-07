@@ -9,6 +9,9 @@ public sealed class AutoZoningResult
 {
     public List<Zone> Zones { get; } = new();
 
+    /// <summary>检测到的标签纸面（自动分区只在其中进行）；null 表示未限制。</summary>
+    public Imaging.ImageRect? LabelRegion { get; set; }
+
     /// <summary>自动分区阶段的全局发现（杂墨等）。</summary>
     public List<Finding> Findings { get; } = new();
 

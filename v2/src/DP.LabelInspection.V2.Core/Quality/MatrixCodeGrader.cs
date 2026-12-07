@@ -23,6 +23,12 @@ public sealed class MatrixCodeGrader
         _p = profile ?? GradingProfile.Default;
     }
 
+    /// <summary>
+    /// 版面上其他对象（其他区域）的位置。静区里落在这些对象上的模块属于版面设计（例如紧贴二维码的人读文字），
+    /// 不算印刷缺陷，不计入静区暗模块，只在备注中说明。
+    /// </summary>
+    public IReadOnlyList<ImageRect> LayoutObstacles { get; set; } = Array.Empty<ImageRect>();
+
     public QualityResult Grade(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings, bool expectDataMatrix = false)
     {
         double decodeGrade = decoded ? 4 : 0;
@@ -149,6 +155,7 @@ public sealed class MatrixCodeGrader
         if (checkQz)
         {
             int dark = 0;
+            int layout = 0;
             bool measurable = true;
             for (int r = -1; r <= rows && measurable; r++)
             {
@@ -166,6 +173,12 @@ public sealed class MatrixCodeGrader
                         break;
                     }
 
+                    if (InObstacle(x, y))
+                    {
+                        layout++;
+                        continue;
+                    }
+
                     if (_p.Reflectance(g.SampleGray(c, r)) < gt)
                     {
                         dark++;
@@ -176,7 +189,7 @@ public sealed class MatrixCodeGrader
             if (measurable)
             {
                 double qzGrade = dark == 0 ? 4 : dark <= 2 ? 2 : 0;
-                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(1模块)", dark, qzGrade, "暗模块"));
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(1模块)", dark, qzGrade, "暗模块") { Note = LayoutNote(layout) });
                 if (qzGrade == 0)
                 {
                     findings.Add(new Finding("code_quiet_zone", EVerdict.Fail, $"DataMatrix 静区内有 {dark} 个暗模块", g.Bounds));
@@ -387,6 +400,7 @@ public sealed class MatrixCodeGrader
         if (checkQz)
         {
             int dark = 0;
+            int layout = 0;
             bool measurable = true;
             for (int r = -4; r < dim + 4 && measurable; r++)
             {
@@ -404,6 +418,12 @@ public sealed class MatrixCodeGrader
                         break;
                     }
 
+                    if (InObstacle(x, y))
+                    {
+                        layout++;
+                        continue;
+                    }
+
                     if (g.SampleModule(c, r) < gt)
                     {
                         dark++;
@@ -414,7 +434,7 @@ public sealed class MatrixCodeGrader
             if (measurable)
             {
                 double qzGrade = dark == 0 ? 4 : dark <= 2 ? 2 : 0;
-                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(4模块)", dark, qzGrade, "暗模块"));
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(4模块)", dark, qzGrade, "暗模块") { Note = LayoutNote(layout) });
                 if (qzGrade == 0)
                 {
                     findings.Add(new Finding("code_quiet_zone", EVerdict.Fail, $"二维码静区内有 {dark} 个暗模块", reading.Bounds));
@@ -485,5 +505,23 @@ public sealed class MatrixCodeGrader
     private static double Dist((double X, double Y) a, (double X, double Y) b)
     {
         return Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    }
+
+    private bool InObstacle(double x, double y)
+    {
+        foreach (ImageRect o in LayoutObstacles)
+        {
+            if (o.Contains((int)x, (int)y))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? LayoutNote(int layout)
+    {
+        return layout > 0 ? $"{layout} 个静区模块被版面上的其他对象占用（设计如此，不计入）" : null;
     }
 }

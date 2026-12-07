@@ -68,16 +68,21 @@ public sealed class LinearBarcodeGrader
         double requiredQz = symbology is EBarcodeSymbology.Ean13 or EBarcodeSymbology.Ean8
             or EBarcodeSymbology.UpcA or EBarcodeSymbology.UpcE ? 7 : 10;
 
-        var scans = new List<ScanMeasure>();
+        // 两遍：先用细孔径估计模块宽 X，再按 ISO 的做法用约 0.5X 的测量孔径重测，
+        // 抑制纸面纹理与 JPEG 噪声对缺陷度/边缘位置的干扰（低分辨率时影响尤其大）。
         int span = barBottom - barTop;
-        for (int i = 0; i < ScanCount; i++)
+        List<ScanMeasure> scans = Scan(crop, barTop, span, 0, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+        if (scans.Count > 0)
         {
-            int y = barTop + (int)Math.Round(span * (0.1 + 0.8 * i / Math.Max(1, ScanCount - 1)));
-            double[] profile = Profile(crop, y);
-            ScanMeasure? m = Analyze(profile, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
-            if (m != null)
+            double x0 = ImageOps.Median(scans.Select(s => s.X).ToArray());
+            int aperture = (int)Math.Round(x0 * 0.25);
+            if (aperture >= 1)
             {
-                scans.Add(m);
+                List<ScanMeasure> rescans = Scan(crop, barTop, span, aperture, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+                if (rescans.Count >= scans.Count / 2)
+                {
+                    scans = rescans;
+                }
             }
         }
 
@@ -89,9 +94,13 @@ public sealed class LinearBarcodeGrader
             return result;
         }
 
+        double xMedian = ImageOps.Median(scans.Select(s => s.X).ToArray());
+        bool lowRes = xMedian < _p.MinModulePixels;
         foreach (ScanMeasure s in scans)
         {
-            s.ScanGrade = new[] { decodeGrade, s.RminGrade, s.ScGrade, s.EcGrade, s.ModGrade, s.DefGrade, s.DecGrade ?? 4, s.QzGrade ?? 4 }.Min();
+            s.ScanGrade = lowRes
+                ? new[] { decodeGrade, s.RminGrade, s.ScGrade, s.EcGrade, s.QzGrade ?? 4 }.Min()
+                : new[] { decodeGrade, s.RminGrade, s.ScGrade, s.EcGrade, s.ModGrade, s.DefGrade, s.DecGrade ?? 4, s.QzGrade ?? 4 }.Min();
         }
 
         result.Grade = scans.Average(s => s.ScanGrade);
@@ -123,6 +132,17 @@ public sealed class LinearBarcodeGrader
         result.Metrics.Add(new QualityMetric("x_dimension", "模块宽 X", scans.Average(s => s.X), 4, "px") { Informational = true });
         result.Metrics.Add(new QualityMetric("print_growth", "印刷增益", scans.Average(s => s.Growth), 4, "X") { Informational = true, Note = "条宽相对理论值的扩展，正值为墨迹扩散" });
         result.Metrics.Add(new QualityMetric("scan_count", "有效扫描线", scans.Count, 4, "") { Informational = true });
+
+        if (lowRes)
+        {
+            foreach (QualityMetric m in result.Metrics.Where(m => m.Key is "modulation" or "defects" or "decodability"))
+            {
+                m.Informational = true;
+                m.Note = $"模块宽 {xMedian:F1}px < {_p.MinModulePixels:F0}px，受相机分辨率限制，仅供参考";
+            }
+
+            result.Method += $"（分辨率不足：X={xMedian:F1}px，调制比/缺陷度/可译码度不参与评级）";
+        }
 
         QualityMetric? worst = result.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).FirstOrDefault();
         result.LimitingMetric = worst?.Key;
@@ -220,13 +240,55 @@ public sealed class LinearBarcodeGrader
         return (bestTop, bestTop + bestLen);
     }
 
-    private double[] Profile(GrayImage crop, int y)
+    private List<ScanMeasure> Scan(GrayImage crop, int barTop, int span, int aperture, int zoneStart, int zoneLen, bool integerModules, double requiredQz, bool leftAtBorder, bool rightAtBorder, bool checkQuietZone)
     {
+        var scans = new List<ScanMeasure>();
+        for (int i = 0; i < ScanCount; i++)
+        {
+            int y = barTop + (int)Math.Round(span * (0.1 + 0.8 * i / Math.Max(1, ScanCount - 1)));
+            double[] profile = Profile(crop, y, aperture);
+            ScanMeasure? m = Analyze(profile, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+            if (m != null)
+            {
+                scans.Add(m);
+            }
+        }
+
+        return scans;
+    }
+
+    /// <summary>扫描反射率曲线：以 (2r+1)×max(3, 2r+1) 的方形孔径平均（r=0 时为 3 行平均）。</summary>
+    private double[] Profile(GrayImage crop, int y, int r)
+    {
+        int ry = Math.Max(1, r);
+        var col = new double[crop.Width];
+        for (int x = 0; x < crop.Width; x++)
+        {
+            double s = 0;
+            for (int dy = -ry; dy <= ry; dy++)
+            {
+                s += crop.GetClamped(x, y + dy);
+            }
+
+            col[x] = s / (2 * ry + 1);
+        }
+
         var p = new double[crop.Width];
         for (int x = 0; x < crop.Width; x++)
         {
-            double s = crop.GetClamped(x, y - 1) + crop.GetClamped(x, y) + crop.GetClamped(x, y + 1);
-            p[x] = _p.Reflectance(s / 3.0);
+            double s = 0;
+            int n = 0;
+            for (int dx = -r; dx <= r; dx++)
+            {
+                int xx = x + dx;
+                if (xx >= 0 && xx < col.Length)
+                {
+                    s += col[xx];
+                    n++;
+                }
+            }
+
+            p[x] = _p.Reflectance(s / n);
         }
 
         return p;
@@ -397,7 +459,28 @@ public sealed class LinearBarcodeGrader
         m.Growth = ((nb > 0 ? growthBar / nb : 0) - (ns > 0 ? growthSpace / ns : 0)) / 2;
         if (integerModules)
         {
-            m.Decodability = Math.Clamp(1 - 2 * maxDev, 0, 1);
+            // 可译码度用“相似边距离”（相邻条+空之和）判定：它与墨迹扩散无关，ISO 15416 的参考译码也基于此。
+            // 局部模块宽取前后 6 个元素的平均，容忍印刷/拍摄造成的横向比例漂移。
+            double maxEDev = 0;
+            for (int k = 0; k + 1 < widths.Length; k++)
+            {
+                int a0 = Math.Max(0, k - 2);
+                int a1 = Math.Min(widths.Length, a0 + 6);
+                a0 = Math.Max(0, a1 - 6);
+                double sum = 0;
+                double mods = 0;
+                for (int j = a0; j < a1; j++)
+                {
+                    sum += widths[j];
+                    mods += Math.Max(1, Math.Round(widths[j] / x));
+                }
+
+                double xLocal = sum / Math.Max(1, mods);
+                double e = (widths[k] + widths[k + 1]) / xLocal;
+                maxEDev = Math.Max(maxEDev, Math.Abs(e - Math.Max(2, Math.Round(e))));
+            }
+
+            m.Decodability = Math.Clamp(1 - 2 * maxEDev, 0, 1);
             m.DecGrade = _p.LinearDecodability.Discrete(m.Decodability.Value);
         }
 

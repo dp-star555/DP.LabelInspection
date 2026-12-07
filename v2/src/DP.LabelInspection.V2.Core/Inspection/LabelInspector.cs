@@ -111,6 +111,18 @@ public sealed class LabelInspector
                 report.OffsetY = m.Y - recipe.Anchor.Rect.Y;
             }
 
+            // 纸面定位 + 纸面亮度：自动分区只在纸面内进行；未标定时按纸面亮度归一化反射率，适应不同曝光与相机。
+            LabelRegion? paper = recipe.AutoZoning.DetectLabelRegion || recipe.Grading.NormalizeToPaper ? LabelRegionFinder.Find(image) : null;
+            report.LabelRegion = paper?.Bounds;
+            GradingProfile grading = recipe.Grading;
+            if (!grading.Calibration.Enabled && grading.NormalizeToPaper)
+            {
+                int[] hist = Thresholding.Histogram(image, paper?.Bounds ?? image.Bounds);
+                double paperGray = Thresholding.Percentile(hist, 0.90);
+                grading = grading.ForPaperLevel(paperGray);
+                report.PaperGray = grading == recipe.Grading ? null : paperGray;
+            }
+
             ct.ThrowIfCancellationRequested();
             var zones = new List<Zone>();
             var cache = new Dictionary<string, BarcodeReading>();
@@ -130,7 +142,7 @@ public sealed class LabelInspector
                 IReadOnlyList<ImageRect> exclusions = recipe.ZoningMode == EZoningMode.Hybrid
                     ? recipe.Zones.Select(z => z.Rect.Offset(report.OffsetX, report.OffsetY)).ToList()
                     : recipe.Zones.Where(z => z.Kind == EZoneKind.Ignore).Select(z => z.Rect).ToList();
-                AutoZoningResult auto = new AutoZoner().Propose(image, exclusions, recipe.AutoZoning, _engines, ct);
+                AutoZoningResult auto = new AutoZoner().Propose(image, exclusions, recipe.AutoZoning, _engines, ct, paper);
                 zones.AddRange(auto.Zones);
                 foreach (var kv in auto.Readings)
                 {
@@ -145,7 +157,18 @@ public sealed class LabelInspector
                 }
             }
 
-            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, ct).ConfigureAwait(false);
+            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, grading, ct).ConfigureAwait(false);
+            if (recipe.LabelModel != null)
+            {
+                // 可变内容（码、码的人读文字、绑定了下发数据的区域）每张不同，由读码/绑定/质量评分负责，不参与整标比对。
+                var boundIds = new HashSet<string>(recipe.Bindings.Select(b => b.TargetZoneId ?? "").Where(id => id.Length > 0));
+                var hriIds = new HashSet<string>(hri.Select(h => h.Item1));
+                List<ImageRect> variable = report.Zones
+                    .Where(z => z.Kind is EZoneKind.Barcode1D or EZoneKind.QrCode or EZoneKind.DataMatrix || boundIds.Contains(z.ZoneId) || hriIds.Contains(z.ZoneId))
+                    .Select(z => z.Rect.Inflate(6, 6))
+                    .ToList();
+                report.Zones.Add(CompareWithGoodLabels(image, recipe, grading, paper, variable));
+            }
 
             BindingEvaluator.Evaluate(recipe, recipe.Bindings, hri, report.Zones, request.Job, report);
 
@@ -175,10 +198,36 @@ public sealed class LabelInspector
         return Finish(report, sw);
     }
 
-    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionRecipe recipe, CancellationToken ct)
+    private static ZoneResult CompareWithGoodLabels(GrayImage image, InspectionRecipe recipe, GradingProfile grading, LabelRegion? paper, IReadOnlyList<ImageRect> variable)
+    {
+        var zr = new ZoneResult
+        {
+            ZoneId = "label-model",
+            Name = "整标良品比对",
+            Kind = EZoneKind.Graphic,
+            Origin = EZoneOrigin.Auto,
+            Tasks = EZoneTasks.Grade,
+            Rect = recipe.LabelModelRect,
+        };
+        try
+        {
+            QualityMetric metric = new Anomaly.AnomalyDetector(grading).Detect(image, recipe.LabelModelRect, recipe.LabelModel!, zr.Findings, paper, variable);
+            zr.Quality = new QualityResult { Method = "整标良品统计比对" };
+            zr.Quality.AddAndRecompute(metric);
+        }
+        catch (Exception ex)
+        {
+            zr.Add(new Finding("label_model_failed", EVerdict.Error, "整标良品比对失败：" + ex.Message));
+        }
+
+        zr.ComputeVerdict();
+        return zr;
+    }
+
+    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionRecipe recipe, GradingProfile grading, CancellationToken ct)
     {
         InspectionPolicy policy = recipe.Policy;
-        var processor = new ZoneProcessor(_engines, policy, recipe.Grading);
+        var processor = new ZoneProcessor(_engines, policy, grading);
         var results = new ZoneResult[zones.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, policy.MaxParallelZones), CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, zones.Count), options, async (i, token) =>
@@ -187,7 +236,8 @@ public sealed class LabelInspector
             cache.TryGetValue(zone.Id, out BarcodeReading? cached);
             var sw = Stopwatch.StartNew();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Task<ZoneResult> work = Task.Run(() => processor.Process(image, zone, cached, cts.Token), cts.Token);
+            ImageRect[] neighbors = zones.Where(z => !ReferenceEquals(z, zone) && z.Kind != EZoneKind.Ignore && z.Rect.Intersect(zone.Rect).Area == 0).Select(z => z.Rect).ToArray();
+            Task<ZoneResult> work = Task.Run(() => processor.Process(image, zone, cached, cts.Token, neighbors), cts.Token);
             ZoneResult r;
             try
             {

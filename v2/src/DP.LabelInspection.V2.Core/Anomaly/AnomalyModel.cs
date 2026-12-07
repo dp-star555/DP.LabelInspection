@@ -33,6 +33,18 @@ public sealed class AnomalyModel
     /// <summary>允许的最大单个异常块面积（像素）。</summary>
     public int MaxDefectArea { get; set; } = 20;
 
+    /// <summary>错位容忍（像素）：实际值只要落在均值图该邻域范围内即视为正常。整标模型默认 2。</summary>
+    public int EdgeTolerance { get; set; } = 1;
+
+    /// <summary>
+    /// 判定“确实有缺陷”的核心容差（像素，滞回的高阈值）：异常块里至少要有几个像素在这个更宽的邻域里也越界，
+    /// 用来排除字符边缘的整体轻微位移。为空时取 <see cref="EdgeTolerance"/> + 2。细笔画需要更小的值，否则整段断笔也会被吞掉。
+    /// </summary>
+    public int? CoreTolerance { get; set; }
+
+    /// <summary>训练时估计的典型笔画宽（像素，仅供显示/诊断）。</summary>
+    public double StrokeWidth { get; set; }
+
     /// <summary>配准搜索半径（像素）。</summary>
     public int SearchRadius { get; set; } = 6;
 

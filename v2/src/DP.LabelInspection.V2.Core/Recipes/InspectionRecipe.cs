@@ -32,4 +32,10 @@ public sealed class InspectionRecipe
 
     /// <summary>评分阈值与反射率标定。</summary>
     public Quality.GradingProfile Grading { get; set; } = new();
+
+    /// <summary>整标良品统计模型（可选）：与多张良品逐像素比对，检出固定内容上的细小缺陷。</summary>
+    public Anomaly.AnomalyModel? LabelModel { get; set; }
+
+    /// <summary>整标模型在训练图上的位置（检测时以此为中心大范围配准）。</summary>
+    public Imaging.ImageRect LabelModelRect { get; set; }
 }

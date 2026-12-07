@@ -30,6 +30,12 @@ public sealed class InspectionReport
 
     public ImageQuality ImageQuality { get; set; } = new();
 
+    /// <summary>检测到的标签纸面（自动定位）；null 表示未定位到，按整图处理。</summary>
+    public Imaging.ImageRect? LabelRegion { get; set; }
+
+    /// <summary>纸面灰度（用于反射率归一化）；null 表示未归一化。</summary>
+    public double? PaperGray { get; set; }
+
     public List<ZoneResult> Zones { get; set; } = new();
 
     public List<BindingResult> Bindings { get; set; } = new();

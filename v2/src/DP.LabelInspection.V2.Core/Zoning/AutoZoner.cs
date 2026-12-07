@@ -23,12 +23,17 @@ public sealed class AutoZoner
         IReadOnlyList<ImageRect> exclusions,
         AutoZoningOptions options,
         InspectionEngines engines,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        LabelRegion? labelRegion = null
     )
     {
         var result = new AutoZoningResult();
         int window = Math.Clamp(Math.Min(image.Width, image.Height) / 12, 15, 151);
         BinaryMask ink = Thresholding.Sauvola(image, window);
+        LabelRegion? paper = options.DetectLabelRegion ? labelRegion ?? LabelRegionFinder.Find(image) : null;
+        result.LabelRegion = paper?.Bounds;
+        paper?.ClearOutside(ink);
+
         foreach (ImageRect ex in exclusions)
         {
             ink.Clear(ex.Inflate(2, 2));
@@ -74,7 +79,7 @@ public sealed class AutoZoner
             IReadOnlyList<BarcodeReading> readings = engines.BarcodeReader.Read(image, EZoneKind.Auto, cancellationToken);
             foreach (BarcodeReading reading in readings)
             {
-                if (exclusions.Any(e => reading.Bounds.CoveredBy(e) > 0.5))
+                if (exclusions.Any(e => reading.Bounds.CoveredBy(e) > 0.5) || (paper != null && paper.Coverage(reading.Bounds) < 0.5))
                 {
                     continue;
                 }
@@ -86,6 +91,12 @@ public sealed class AutoZoner
                 }
 
                 ImageRect bounds = RefineToInk(ink, reading.Bounds);
+                if (kind == EZoneKind.Barcode1D && !BarStructure.LooksLinear(image, bounds))
+                {
+                    // 读码器在文字行上偶然命中（常见于 UPC-E/ITF），没有条/空结构，丢弃。
+                    continue;
+                }
+
                 if (result.Zones.Any(z => z.Rect.IoU(bounds) > 0.5))
                 {
                     continue;
@@ -138,6 +149,7 @@ public sealed class AutoZoner
         }
 
         int gap = Math.Max(3, (int)Math.Round(charH * options.WordGapFactor));
+        var smalls = new List<(ImageRect Rect, int Area)>();
         BinaryMask merged = Morphology.Dilate(ink, gap, 1);
         List<Blob> lines = ConnectedComponents.Find(merged, 1, out int[] lineLabels);
         foreach (Blob line in lines)
@@ -168,23 +180,9 @@ public sealed class AutoZoner
             }
 
             bool tiny = r.Height < Math.Max(options.MinTextHeight, charH * 0.5) && r.Width < charH * 0.8;
-            if (tiny)
+            if (tiny || (members.Count == 1 && area < medianArea * 0.3 && r.Height < charH * 0.7))
             {
-                if (options.StrayInkArea > 0 && area >= options.StrayInkArea)
-                {
-                    result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
-                }
-
-                continue;
-            }
-
-            if (members.Count == 1 && area < medianArea * 0.3 && r.Height < charH * 0.7)
-            {
-                if (options.StrayInkArea > 0 && area >= options.StrayInkArea)
-                {
-                    result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
-                }
-
+                smalls.Add((r, area));
                 continue;
             }
 
@@ -208,6 +206,19 @@ public sealed class AutoZoner
             }
 
             result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
+        }
+
+        // 小墨点：落在某文字行高度带内、且与该行水平相邻的是标点（冒号、句点、i 的点等），其余才是杂墨。
+        foreach ((ImageRect r, int area) in smalls)
+        {
+            double cy = r.Y + r.Height / 2.0;
+            bool punctuation = result.Zones.Any(z => z.Kind == EZoneKind.Text
+                && cy >= z.Rect.Y - charH * 0.2 && cy <= z.Rect.Bottom + charH * 0.2
+                && HorizontalGap(z.Rect, r) <= charH * 4);
+            if (!punctuation && options.StrayInkArea > 0 && area >= options.StrayInkArea)
+            {
+                result.Findings.Add(new Finding("stray_ink", EVerdict.Fail, $"非预期墨迹/污点 {area}px", r));
+            }
         }
 
         // 4. 人读文字关联：条码正下方/正上方、水平居中重叠的文字行。
@@ -244,6 +255,16 @@ public sealed class AutoZoner
 
         result.Zones.Sort((a, b) => a.Rect.Y != b.Rect.Y ? a.Rect.Y.CompareTo(b.Rect.Y) : a.Rect.X.CompareTo(b.Rect.X));
         return result;
+    }
+
+    private static int HorizontalGap(ImageRect a, ImageRect b)
+    {
+        if (b.X >= a.Right)
+        {
+            return b.X - a.Right;
+        }
+
+        return a.X >= b.Right ? a.X - b.Right : 0;
     }
 
     /// <summary>

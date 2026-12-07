@@ -228,8 +228,9 @@ public sealed class TextPrintGrader
     }
 
     /// <summary>
-    /// 笔画空洞率：字符内部被墨迹完全包围、且面积小于 2×笔画宽² 的背景孔（针孔/缺墨点）面积占墨迹面积的比例。
-    /// 正常字符的“口/0/8”等内腔远大于该面积，不计入。
+    /// 笔画空洞率：字符内部被墨迹完全包围的小背景孔（针孔/缺墨点）面积占墨迹面积的比例。
+    /// 真实粗体字的内腔（e/a/8/B）可以比笔画宽度还小（实测 sw≈13px 时 “e” 内腔只有 6×3px），
+    /// 所以只把面积 ≤ max(4, 0.08×笔画宽²) 的孔算作针孔；更大的缺墨交给单字字库比对或良品统计判断。
     /// </summary>
     internal static double VoidRatio(BinaryMask charMask, double strokeWidth)
     {
@@ -255,7 +256,7 @@ public sealed class TextPrintGrader
             return 0;
         }
 
-        double maxHole = 2.0 * strokeWidth * strokeWidth;
+        double maxHole = Math.Max(4.0, 0.08 * strokeWidth * strokeWidth);
         int voids = 0;
         foreach (Blob hole in ConnectedComponents.Find(bg, 1))
         {

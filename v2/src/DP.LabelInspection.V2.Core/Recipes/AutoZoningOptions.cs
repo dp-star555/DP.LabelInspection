@@ -4,6 +4,9 @@ namespace DP.LabelInspection.V2.Recipes;
 public sealed class AutoZoningOptions
 {
     /// <summary>小于该面积（像素）的孤立墨迹视为杂点/污点。</summary>
+    /// <summary>先找出标签纸面，只在纸面内分区（排除底纸纹理、设备背景、黑边）。</summary>
+    public bool DetectLabelRegion { get; set; } = true;
+
     public int NoiseArea { get; set; } = 6;
 
     /// <summary>自动区域中，杂点超过该面积判为“非预期墨迹”。0 关闭杂墨检查。</summary>

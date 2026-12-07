@@ -19,6 +19,12 @@ public sealed class GradingProfile
     public GradeThresholds LinearDecodability { get; set; } = new(0.62, 0.50, 0.37, 0.25, true);
     public double MinEdgeContrast { get; set; } = 15;
 
+    /// <summary>
+    /// 一维码可靠测量所需的最小模块宽（像素）。低于该值时，调制比/缺陷度/可译码度主要反映相机采样而不是印刷，
+    /// 只作参考、不参与等级（译码、反差、边缘反差、静区仍然评级）。
+    /// </summary>
+    public double MinModulePixels { get; set; } = 5;
+
     // ---- ISO 15415 二维码 ----
     public GradeThresholds MatrixModulation { get; set; } = new(0.50, 0.40, 0.30, 0.20, true);
     public GradeThresholds AxialNonUniformity { get; set; } = new(0.06, 0.08, 0.10, 0.12, false);
@@ -39,6 +45,36 @@ public sealed class GradingProfile
 
     /// <summary>缺陷面积 / 允许面积。</summary>
     public GradeThresholds DefectAreaRatio { get; set; } = new(0.25, 0.50, 0.75, 1.0, false);
+
+    /// <summary>
+    /// 未做反射率标定时，按每张图的纸面亮度归一化：纸面灰度 → <see cref="PaperReflectance"/>，0 → 0%。
+    /// 使不同曝光/光源/相机下的反差类等级可比（同一张标签曝光暗一点不应从 A 掉到 F）。
+    /// 关闭后反射率 = 灰度/255。启用了标定时以标定为准。
+    /// </summary>
+    public bool NormalizeToPaper { get; set; } = true;
+
+    /// <summary>归一化时把纸面视为的反射率(%)，常见标签纸约 80–90%。</summary>
+    public double PaperReflectance { get; set; } = 85;
+
+    /// <summary>按实测纸面灰度生成本次检测使用的评分参数（不修改配方）。</summary>
+    public GradingProfile ForPaperLevel(double paperGray)
+    {
+        if (Calibration.Enabled || !NormalizeToPaper || paperGray < 30)
+        {
+            return this;
+        }
+
+        var copy = (GradingProfile)MemberwiseClone();
+        copy.Calibration = new ReflectanceCalibration
+        {
+            Enabled = true,
+            MeasuredDark = 0,
+            MeasuredLight = paperGray,
+            ReferenceDark = 0,
+            ReferenceLight = PaperReflectance,
+        };
+        return copy;
+    }
 
     /// <summary>反射率标定。未启用时反射率 = 灰度/255。</summary>
     public ReflectanceCalibration Calibration { get; set; } = new();
