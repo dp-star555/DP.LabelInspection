@@ -33,6 +33,11 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
             results = Decode(source, formats, hybrid: false);
         }
 
+        if ((results == null || results.Length == 0) && (kindHint == EZoneKind.DataMatrix || kindHint == EZoneKind.Auto))
+        {
+            results = DecodeDataMatrixFallback(image);
+        }
+
         if (results == null)
         {
             return Array.Empty<BarcodeReading>();
@@ -68,6 +73,63 @@ public sealed class ZxingBarcodeReader : IBarcodeReader
             ReturnCodabarStartEnd = false,
         };
         return reader.DecodeMultiple(source);
+    }
+
+    /// <summary>
+    /// ZXing 的 DataMatrix 检测器对清晰、规则的打印码反而经常失败；此时用 Core 的 L 形边定位裁出纯符号，
+    /// 以 PureBarcode 模式再译一次。坐标换回输入图像。
+    /// </summary>
+    private static Result[]? DecodeDataMatrixFallback(GrayImage image)
+    {
+        if (!DP.LabelInspection.V2.Quality.DataMatrixGrid.TryLocate(image, image.Bounds, out ImageRect bounds, out double module))
+        {
+            return null;
+        }
+
+        int margin = Math.Max(2, (int)Math.Ceiling(module * 2));
+        ImageRect crop = bounds.Inflate(margin, margin).ClampTo(image.Width, image.Height);
+        GrayImage sub = image.Crop(crop);
+        var reader = new BarcodeReaderGeneric
+        {
+            Options = new DecodingOptions { PureBarcode = true, PossibleFormats = new List<BarcodeFormat> { BarcodeFormat.DATA_MATRIX } },
+        };
+        // 纯符号模式只认正向摆放：依次尝试 0/90/180/270°。
+        Result? r = null;
+        GrayImage turned = sub;
+        for (int k = 0; k < 4 && r == null; k++)
+        {
+            r = reader.Decode(new RGBLuminanceSource(turned.Pixels, turned.Width, turned.Height, RGBLuminanceSource.BitmapFormat.Gray8));
+            turned = Rotate90(turned);
+        }
+
+        if (r == null)
+        {
+            return null;
+        }
+
+        // 纯符号模式不给可靠定位点：用定位得到的外接框四角代替。
+        var pts = new[]
+        {
+            new ResultPoint(bounds.X, bounds.Y),
+            new ResultPoint(bounds.Right, bounds.Y),
+            new ResultPoint(bounds.X, bounds.Bottom),
+            new ResultPoint(bounds.Right, bounds.Bottom),
+        };
+        return new[] { new Result(r.Text, r.RawBytes, pts, r.BarcodeFormat) };
+    }
+
+    private static GrayImage Rotate90(GrayImage src)
+    {
+        var dst = new GrayImage(src.Height, src.Width);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                dst[src.Height - 1 - y, x] = src[x, y];
+            }
+        }
+
+        return dst;
     }
 
     private static List<BarcodeFormat> Formats(EZoneKind kind)

@@ -29,4 +29,7 @@ public sealed class InspectionRecipe
     public AutoZoningOptions AutoZoning { get; set; } = new();
 
     public InspectionPolicy Policy { get; set; } = new();
+
+    /// <summary>评分阈值与反射率标定。</summary>
+    public Quality.GradingProfile Grading { get; set; } = new();
 }

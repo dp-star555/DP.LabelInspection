@@ -13,6 +13,13 @@ namespace DP.LabelInspection.V2.Quality;
 /// </summary>
 public sealed class GraphicGrader
 {
+    private readonly GradingProfile _p;
+
+    public GraphicGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
     public QualityResult Grade(GrayImage image, ImageRect rect, string? referenceEncoded, int searchRadius, int maxDefectArea, List<Finding> findings)
     {
         var res = new QualityResult { Method = "图形比对（参考图配准 + 缺墨/多墨）" };
@@ -21,8 +28,8 @@ public sealed class GraphicGrader
         int[] hist = Thresholding.Histogram(crop);
         int lo = Thresholding.Percentile(hist, 0.05);
         int hi = Thresholding.Percentile(hist, 0.95);
-        double contrast = (hi - lo) * 100.0 / 255;
-        res.Metrics.Add(new QualityMetric("contrast", "反差", Math.Round(contrast, 1), GradingThresholds.SymbolContrast.Continuous(contrast), "%"));
+        double contrast = _p.Reflectance(hi) - _p.Reflectance(lo);
+        res.Metrics.Add(new QualityMetric("contrast", "反差", Math.Round(contrast, 1), _p.SymbolContrast.Continuous(contrast), "%"));
 
         if (string.IsNullOrEmpty(referenceEncoded))
         {
@@ -42,7 +49,7 @@ public sealed class GraphicGrader
             return res;
         }
 
-        res.Metrics.Add(new QualityMetric("correlation", "相关度 NCC", Math.Round(match.Score, 3), GradingThresholds.GraphicCorrelation.Continuous(match.Score)));
+        res.Metrics.Add(new QualityMetric("correlation", "相关度 NCC", Math.Round(match.Score, 3), _p.GraphicCorrelation.Continuous(match.Score)));
         var aligned = new ImageRect(match.X, match.Y, reference.Width, reference.Height);
         GrayImage actual = image.Crop(aligned);
         int t = Thresholding.Otsu(Thresholding.Histogram(reference));
@@ -62,8 +69,8 @@ public sealed class GraphicGrader
         List<Blob> ext = ConnectedComponents.Find(extra, 2);
         int maxMiss = miss.Count == 0 ? 0 : miss.Max(b => b.Area);
         int maxExt = ext.Count == 0 ? 0 : ext.Max(b => b.Area);
-        double missGrade = GradingThresholds.DefectAreaRatio.Continuous((double)maxMiss / Math.Max(1, maxDefectArea));
-        double extGrade = GradingThresholds.DefectAreaRatio.Continuous((double)maxExt / Math.Max(1, maxDefectArea));
+        double missGrade = _p.DefectAreaRatio.Continuous((double)maxMiss / Math.Max(1, maxDefectArea));
+        double extGrade = _p.DefectAreaRatio.Continuous((double)maxExt / Math.Max(1, maxDefectArea));
         res.Metrics.Add(new QualityMetric("missing_ink", "最大缺墨", maxMiss, missGrade, "px"));
         res.Metrics.Add(new QualityMetric("extra_ink", "最大多墨", maxExt, extGrade, "px"));
         res.Metrics.Add(new QualityMetric("offset", "配准偏移", Math.Abs(match.X - rect.X) + Math.Abs(match.Y - rect.Y), 4, "px") { Informational = true });

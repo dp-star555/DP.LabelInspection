@@ -21,11 +21,13 @@ internal sealed class ZoneProcessor
 {
     private readonly InspectionEngines _engines;
     private readonly InspectionPolicy _policy;
+    private readonly GradingProfile _grading;
 
-    public ZoneProcessor(InspectionEngines engines, InspectionPolicy policy)
+    public ZoneProcessor(InspectionEngines engines, InspectionPolicy policy, GradingProfile? grading = null)
     {
         _engines = engines;
         _policy = policy;
+        _grading = grading ?? GradingProfile.Default;
     }
 
     public ZoneResult Process(GrayImage image, Zone zone, BarcodeReading? cached, CancellationToken ct)
@@ -85,12 +87,12 @@ internal sealed class ZoneProcessor
                 ProcessCode(image, zone, kind, rect, tasks, cached, result, ct);
                 break;
             case EZoneKind.Blank:
-                result.Quality = new BlankAreaGrader().Grade(image, rect, zone.Options.MaxSpotArea, result.Findings);
+                result.Quality = new BlankAreaGrader(_grading).Grade(image, rect, zone.Options.MaxSpotArea, result.Findings);
                 break;
             case EZoneKind.Graphic:
                 if ((tasks & EZoneTasks.Grade) != 0)
                 {
-                    result.Quality = new GraphicGrader().Grade(image, rect, zone.Options.ReferenceImage, zone.Options.ReferenceSearchRadius, zone.Options.MaxDefectArea, result.Findings);
+                    result.Quality = new GraphicGrader(_grading).Grade(image, rect, zone.Options.ReferenceImage, zone.Options.ReferenceSearchRadius, zone.Options.MaxDefectArea, result.Findings);
                 }
 
                 break;
@@ -146,7 +148,7 @@ internal sealed class ZoneProcessor
         if ((tasks & EZoneTasks.Grade) != 0)
         {
             ct.ThrowIfCancellationRequested();
-            result.Quality = new TextPrintGrader().Grade(image, lines, charConf, result.Findings);
+            result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings);
         }
     }
 
@@ -211,11 +213,11 @@ internal sealed class ZoneProcessor
             ct.ThrowIfCancellationRequested();
             if (kind == EZoneKind.Barcode1D)
             {
-                result.Quality = new LinearBarcodeGrader().Grade(image, rect, decoded, primary?.Symbology ?? wanted, zone.Options.CheckQuietZone, result.Findings);
+                result.Quality = new LinearBarcodeGrader(_grading).Grade(image, rect, decoded, primary?.Symbology ?? wanted, zone.Options.CheckQuietZone, result.Findings);
             }
             else
             {
-                result.Quality = new MatrixCodeGrader().Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings);
+                result.Quality = new MatrixCodeGrader(_grading).Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
             }
         }
     }

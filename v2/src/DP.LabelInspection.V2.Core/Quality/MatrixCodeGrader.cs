@@ -16,7 +16,14 @@ namespace DP.LabelInspection.V2.Quality;
 /// </summary>
 public sealed class MatrixCodeGrader
 {
-    public QualityResult Grade(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings)
+    private readonly GradingProfile _p;
+
+    public MatrixCodeGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
+    public QualityResult Grade(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings, bool expectDataMatrix = false)
     {
         double decodeGrade = decoded ? 4 : 0;
         if (!decoded)
@@ -33,10 +40,163 @@ public sealed class MatrixCodeGrader
             }
         }
 
+        bool dm = reading?.Symbology == EBarcodeSymbology.DataMatrix || (reading == null && expectDataMatrix);
+        if (dm)
+        {
+            ImageRect search = reading != null ? reading.Bounds.Inflate(4, 4).Intersect(symbolRect.Inflate(8, 8)) : symbolRect;
+            if (search.IsEmpty)
+            {
+                search = symbolRect;
+            }
+
+            QualityResult? r = GradeDataMatrix(image, search, decodeGrade, checkQuietZone, findings);
+            if (r != null)
+            {
+                return r;
+            }
+        }
+
         return GradeGeneric(image, reading?.Bounds ?? symbolRect, decodeGrade);
     }
 
-    private static QualityResult GradeGeneric(GrayImage image, ImageRect rect, double decodeGrade)
+    private QualityResult? GradeDataMatrix(GrayImage image, ImageRect search, double decodeGrade, bool checkQz, List<Finding> findings)
+    {
+        DataMatrixGrid? g = DataMatrixGrid.TryBuild(image, search, out _);
+        if (g == null)
+        {
+            return null;
+        }
+
+        int cols = g.Cols;
+        int rows = g.Rows;
+        var gray = new double[cols, rows];
+        var all = new List<double>(cols * rows);
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                gray[c, r] = g.SampleGray(c, r);
+                all.Add(_p.Reflectance(gray[c, r]));
+            }
+        }
+
+        all.Sort();
+        int tail = Math.Max(1, all.Count / 10);
+        double rmin = all.Take(tail).Average();
+        double rmax = all.Skip(all.Count - tail).Average();
+        double sc = rmax - rmin;
+        double gt = (rmax + rmin) / 2;
+        var res = new QualityResult { Method = "ISO/IEC 15415 近似（DataMatrix 模块网格）" };
+        res.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
+        res.Metrics.Add(new QualityMetric("symbol_contrast", "符号反差 SC", Math.Round(sc, 1), _p.SymbolContrast.Discrete(sc), "%"));
+
+        // ECC200 纠错约占码字的 25%–60%，此处保守按 7% 作为允许劣化模块比例。
+        var mods = new List<double>(cols * rows);
+        foreach (double v in all)
+        {
+            mods.Add(sc <= 0 ? 0 : 2 * Math.Abs(v - gt) / sc);
+        }
+
+        mods.Sort();
+        double modValue = mods[Math.Min(mods.Count - 1, (int)Math.Floor(0.07 * mods.Count))];
+        res.Metrics.Add(new QualityMetric("modulation", "调制比 MOD", Math.Round(modValue, 3), _p.MatrixModulation.Discrete(modValue)) { Note = "允许 7% 模块劣化" });
+
+        bool Dark(int c, int r)
+        {
+            return _p.Reflectance(gray[c, r]) < gt;
+        }
+
+        int lErrors = 0;
+        int clockErrors = 0;
+        for (int r = 0; r < rows; r++)
+        {
+            lErrors += Dark(0, r) ? 0 : 1;
+            clockErrors += Dark(cols - 1, r) == (r % 2 == 1) ? 0 : 1;
+        }
+
+        for (int c = 0; c < cols; c++)
+        {
+            lErrors += Dark(c, rows - 1) ? 0 : 1;
+            clockErrors += Dark(c, 0) == (c % 2 == 0) ? 0 : 1;
+        }
+
+        int fpd = Math.Max(lErrors, clockErrors);
+        double fpdGrade = fpd == 0 ? 4 : fpd == 1 ? 3 : fpd == 2 ? 2 : fpd <= 4 ? 1 : 0;
+        res.Metrics.Add(new QualityMetric("fixed_pattern_damage", "固定图形损伤", fpd, fpdGrade, "模块") { Note = $"L 边 {lErrors}，时钟边 {clockErrors}" });
+
+        double mw = g.ModuleWidth;
+        double mh = g.ModuleHeight;
+        double an = Math.Abs(mw - mh) / ((mw + mh) / 2);
+        res.Metrics.Add(new QualityMetric("axial_nonuniformity", "轴向不均匀 AN", Math.Round(an, 3), _p.AxialNonUniformity.Discrete(an)));
+
+        double thresholdGray = 0;
+        {
+            double lo = double.MaxValue;
+            double hi = double.MinValue;
+            foreach (double v in gray)
+            {
+                lo = Math.Min(lo, v);
+                hi = Math.Max(hi, v);
+            }
+
+            thresholdGray = (lo + hi) / 2;
+        }
+
+        double gn = g.ClockEdgeDeviation(thresholdGray);
+        res.Metrics.Add(new QualityMetric("grid_nonuniformity", "网格不均匀 GN", Math.Round(gn, 3), _p.GridNonUniformity.Discrete(gn), "模块") { Note = "时钟边实际边缘与理想网格的最大偏差" });
+        res.Metrics.Add(new QualityMetric("unused_ec", "未使用纠错 UEC", 0, 0, "", applicable: false) { Note = "需解码器内部数据，已以调制比容差近似" });
+
+        if (checkQz)
+        {
+            int dark = 0;
+            bool measurable = true;
+            for (int r = -1; r <= rows && measurable; r++)
+            {
+                for (int c = -1; c <= cols; c++)
+                {
+                    if (c >= 0 && c < cols && r >= 0 && r < rows)
+                    {
+                        continue;
+                    }
+
+                    (double x, double y) = g.ModuleCenter(c, r);
+                    if (x < 0 || y < 0 || x >= image.Width || y >= image.Height)
+                    {
+                        measurable = false;
+                        break;
+                    }
+
+                    if (_p.Reflectance(g.SampleGray(c, r)) < gt)
+                    {
+                        dark++;
+                    }
+                }
+            }
+
+            if (measurable)
+            {
+                double qzGrade = dark == 0 ? 4 : dark <= 2 ? 2 : 0;
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区(1模块)", dark, qzGrade, "暗模块"));
+                if (qzGrade == 0)
+                {
+                    findings.Add(new Finding("code_quiet_zone", EVerdict.Fail, $"DataMatrix 静区内有 {dark} 个暗模块", g.Bounds));
+                }
+            }
+            else
+            {
+                res.Metrics.Add(new QualityMetric("quiet_zone", "静区", 0, 0, "", applicable: false) { Note = "码贴近图像边缘" });
+            }
+        }
+
+        res.Metrics.Add(new QualityMetric("grid_size", "模块数(列)", cols, 4, $"列 × {rows} 行") { Informational = true });
+        res.Metrics.Add(new QualityMetric("x_dimension", "模块尺寸", Math.Round((mw + mh) / 2, 2), 4, "px") { Informational = true });
+        QualityMetric worst = res.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).First();
+        res.Grade = worst.Grade;
+        res.LimitingMetric = worst.Key;
+        return res;
+    }
+
+    private QualityResult GradeGeneric(GrayImage image, ImageRect rect, double decodeGrade)
     {
         var r = new QualityResult { Method = "ISO/IEC 15415 简化（未建立模块网格，仅反差+译码）" };
         ImageRect z = rect.ClampTo(image.Width, image.Height);
@@ -48,8 +208,8 @@ public sealed class MatrixCodeGrader
 
         int[] hist = Thresholding.Histogram(image, z);
         (double rmax, double rmin) = TailMeans(hist);
-        double sc = (rmax - rmin) * 100 / 255;
-        double scGrade = GradingThresholds.SymbolContrast.Discrete(sc);
+        double sc = _p.Reflectance(rmax) - _p.Reflectance(rmin);
+        double scGrade = _p.SymbolContrast.Discrete(sc);
         r.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
         r.Metrics.Add(new QualityMetric("symbol_contrast", "符号反差 SC", Math.Round(sc, 1), scGrade, "%"));
         r.Metrics.Add(new QualityMetric("modulation", "调制比", 0, 0, "", applicable: false) { Note = "未建立模块网格" });
@@ -86,7 +246,7 @@ public sealed class MatrixCodeGrader
         return (hi, lo);
     }
 
-    private static QualityResult? GradeQr(GrayImage image, BarcodeReading reading, double decodeGrade, bool checkQz, List<Finding> findings)
+    private QualityResult? GradeQr(GrayImage image, BarcodeReading reading, double decodeGrade, bool checkQz, List<Finding> findings)
     {
         (double X, double Y) tl = reading.Points[0];
         (double X, double Y) tr = reading.Points[1];
@@ -105,7 +265,7 @@ public sealed class MatrixCodeGrader
                 break;
             }
 
-            var grid = new QrGrid(image, tl, tr, bl, d);
+            var grid = new QrGrid(image, tl, tr, bl, d, _p);
             double score = grid.TimingScore();
             if (score > bestScore + 1e-9)
             {
@@ -119,7 +279,7 @@ public sealed class MatrixCodeGrader
             return null;
         }
 
-        var g = new QrGrid(image, tl, tr, bl, bestD);
+        var g = new QrGrid(image, tl, tr, bl, bestD, _p);
         int dim = bestD;
         var samples = new double[dim, dim];
         var all = new List<double>(dim * dim);
@@ -140,7 +300,7 @@ public sealed class MatrixCodeGrader
         double gt = (rmax + rmin) / 2;
         var res = new QualityResult { Method = "ISO/IEC 15415 近似（QR 模块网格）" };
         res.Metrics.Add(new QualityMetric("decode", "译码", decodeGrade / 4, decodeGrade));
-        double scGrade = GradingThresholds.SymbolContrast.Discrete(sc);
+        double scGrade = _p.SymbolContrast.Discrete(sc);
         res.Metrics.Add(new QualityMetric("symbol_contrast", "符号反差 SC", Math.Round(sc, 1), scGrade, "%"));
 
         // 调制比：逐模块 2|R-GT|/SC，按纠错能力的一半作为允许劣化比例（UEC 近似）。
@@ -156,7 +316,7 @@ public sealed class MatrixCodeGrader
 
         mods.Sort();
         double modValue = mods[Math.Min(mods.Count - 1, (int)Math.Floor(tolerance * mods.Count))];
-        double modGrade = GradingThresholds.MatrixModulation.Discrete(modValue);
+        double modGrade = _p.MatrixModulation.Discrete(modValue);
         res.Metrics.Add(new QualityMetric("modulation", "调制比 MOD", Math.Round(modValue, 3), modGrade) { Note = $"允许 {tolerance:P0} 模块劣化" });
 
         // 固定图形损伤：三个寻像图形 + 分隔符 + 时序图形。
@@ -207,14 +367,14 @@ public sealed class MatrixCodeGrader
         res.Metrics.Add(new QualityMetric("fixed_pattern_damage", "固定图形损伤", fpdErrors, fpdGrade, "模块") { Note = $"寻像最差 {worstFinder}，时序 {timingErrors}" });
 
         double an = Math.Abs(dTop - dLeft) / avg;
-        double anGrade = GradingThresholds.AxialNonUniformity.Discrete(an);
+        double anGrade = _p.AxialNonUniformity.Discrete(an);
         res.Metrics.Add(new QualityMetric("axial_nonuniformity", "轴向不均匀 AN", Math.Round(an, 3), anGrade));
 
         if (reading.Points.Count >= 4 && dim >= 25)
         {
             (double X, double Y) predicted = g.ModuleCenter(dim - 7, dim - 7);
             double dev = Dist(predicted, reading.Points[3]) / g.ModuleSize;
-            double gnGrade = GradingThresholds.GridNonUniformity.Discrete(dev);
+            double gnGrade = _p.GridNonUniformity.Discrete(dev);
             res.Metrics.Add(new QualityMetric("grid_nonuniformity", "网格不均匀 GN", Math.Round(dev, 3), gnGrade, "模块"));
         }
         else

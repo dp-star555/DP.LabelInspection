@@ -69,6 +69,46 @@ internal static class LabelFactory
         return new ImageRect(x, y, m.Width * module, m.Height * module);
     }
 
+    public static ImageRect DrawDataMatrix(GrayImage img, string text, int x, int y, int module = 6, byte ink = 25)
+    {
+        BitMatrix m = new ZXing.Datamatrix.DataMatrixWriter().encode(text, BarcodeFormat.DATA_MATRIX, 0, 0, new System.Collections.Generic.Dictionary<EncodeHintType, object> { [EncodeHintType.DATA_MATRIX_SHAPE] = ZXing.Datamatrix.Encoder.SymbolShapeHint.FORCE_SQUARE });
+        for (int r = 0; r < m.Height; r++)
+        {
+            for (int c = 0; c < m.Width; c++)
+            {
+                if (!m[c, r])
+                {
+                    continue;
+                }
+
+                for (int dy = 0; dy < module; dy++)
+                {
+                    for (int dx = 0; dx < module; dx++)
+                    {
+                        img[x + c * module + dx, y + r * module + dy] = ink;
+                    }
+                }
+            }
+        }
+
+        return new ImageRect(x, y, m.Width * module, m.Height * module);
+    }
+
+    /// <summary>顺时针旋转 90°。</summary>
+    public static GrayImage Rotate90(GrayImage src)
+    {
+        var dst = new GrayImage(src.Height, src.Width);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                dst[src.Height - 1 - y, x] = src[x, y];
+            }
+        }
+
+        return dst;
+    }
+
     public static void FillRect(GrayImage img, ImageRect r, byte v)
     {
         for (int y = r.Y; y < r.Bottom; y++)

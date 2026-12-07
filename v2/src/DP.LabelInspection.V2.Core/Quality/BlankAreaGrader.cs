@@ -9,6 +9,13 @@ namespace DP.LabelInspection.V2.Quality;
 /// <summary>空白区：检测污点/飞墨。以区域背景中位数为基准，显著变暗的连通域即污点。</summary>
 public sealed class BlankAreaGrader
 {
+    private readonly GradingProfile _p;
+
+    public BlankAreaGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
     /// <summary>污点判定：比背景暗 max(MinDarkness, 背景×RelativeDarkness)。</summary>
     public int MinDarkness { get; init; } = 35;
 
@@ -27,7 +34,7 @@ public sealed class BlankAreaGrader
         int largest = spots.Count == 0 ? 0 : spots.Max(b => b.Area);
         int total = spots.Sum(b => b.Area);
         double ratio = (double)largest / Math.Max(1, maxSpotArea);
-        double grade = GradingThresholds.DefectAreaRatio.Continuous(ratio);
+        double grade = _p.DefectAreaRatio.Continuous(ratio);
         res.Metrics.Add(new QualityMetric("max_spot_area", "最大污点", largest, grade, "px"));
         res.Metrics.Add(new QualityMetric("spot_count", "污点数", spots.Count, 4) { Informational = true });
         res.Metrics.Add(new QualityMetric("spot_total_area", "污点总面积", total, 4, "px") { Informational = true });

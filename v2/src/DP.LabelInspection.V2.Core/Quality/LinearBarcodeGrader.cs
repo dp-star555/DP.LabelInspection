@@ -15,6 +15,13 @@ namespace DP.LabelInspection.V2.Quality;
 /// </summary>
 public sealed class LinearBarcodeGrader
 {
+    private readonly GradingProfile _p;
+
+    public LinearBarcodeGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
     public int ScanCount { get; init; } = 10;
 
     public QualityResult Grade(
@@ -213,19 +220,19 @@ public sealed class LinearBarcodeGrader
         return (bestTop, bestTop + bestLen);
     }
 
-    private static double[] Profile(GrayImage crop, int y)
+    private double[] Profile(GrayImage crop, int y)
     {
         var p = new double[crop.Width];
         for (int x = 0; x < crop.Width; x++)
         {
             double s = crop.GetClamped(x, y - 1) + crop.GetClamped(x, y) + crop.GetClamped(x, y + 1);
-            p[x] = s / 3.0 * 100.0 / 255.0;
+            p[x] = _p.Reflectance(s / 3.0);
         }
 
         return p;
     }
 
-    internal static ScanMeasure? Analyze(
+    internal ScanMeasure? Analyze(
         double[] p,
         int zoneStart,
         int zoneLen,
@@ -358,10 +365,10 @@ public sealed class LinearBarcodeGrader
             Defects = defects,
             X = x,
             RminGrade = rmin <= 0.5 * rmax ? 4 : 0,
-            ScGrade = GradingThresholds.SymbolContrast.Discrete(sc),
-            EcGrade = ecMin >= GradingThresholds.MinEdgeContrast ? 4 : 0,
-            ModGrade = GradingThresholds.LinearModulation.Discrete(mod),
-            DefGrade = GradingThresholds.LinearDefects.Discrete(defects),
+            ScGrade = _p.SymbolContrast.Discrete(sc),
+            EcGrade = ecMin >= _p.MinEdgeContrast ? 4 : 0,
+            ModGrade = _p.LinearModulation.Discrete(mod),
+            DefGrade = _p.LinearDefects.Discrete(defects),
         };
 
         double growthBar = 0;
@@ -391,7 +398,7 @@ public sealed class LinearBarcodeGrader
         if (integerModules)
         {
             m.Decodability = Math.Clamp(1 - 2 * maxDev, 0, 1);
-            m.DecGrade = GradingThresholds.LinearDecodability.Discrete(m.Decodability.Value);
+            m.DecGrade = _p.LinearDecodability.Discrete(m.Decodability.Value);
         }
 
         double qz = Math.Min(qzL, qzR) / x;

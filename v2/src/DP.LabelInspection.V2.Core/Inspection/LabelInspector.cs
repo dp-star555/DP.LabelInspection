@@ -145,7 +145,7 @@ public sealed class LabelInspector
                 }
             }
 
-            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe.Policy, ct).ConfigureAwait(false);
+            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, ct).ConfigureAwait(false);
 
             BindingEvaluator.Evaluate(recipe, recipe.Bindings, hri, report.Zones, request.Job, report);
 
@@ -175,9 +175,10 @@ public sealed class LabelInspector
         return Finish(report, sw);
     }
 
-    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionPolicy policy, CancellationToken ct)
+    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionRecipe recipe, CancellationToken ct)
     {
-        var processor = new ZoneProcessor(_engines, policy);
+        InspectionPolicy policy = recipe.Policy;
+        var processor = new ZoneProcessor(_engines, policy, recipe.Grading);
         var results = new ZoneResult[zones.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, policy.MaxParallelZones), CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, zones.Count), options, async (i, token) =>

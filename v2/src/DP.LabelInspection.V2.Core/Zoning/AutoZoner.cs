@@ -191,6 +191,22 @@ public sealed class AutoZoner
             bool graphic = r.Height > charH * 2.6 || (members.Count <= 2 && r.Height > charH * 1.8 && (double)area / r.Area > 0.5);
             EZoneKind kind = graphic ? EZoneKind.Graphic : EZoneKind.Text;
             int pad = Math.Max(2, (int)(charH * 0.15));
+            bool blocky = graphic || (r.Height > charH * 1.4 && r.Width < r.Height * 4);
+            if (blocky && engines.BarcodeReader != null)
+            {
+                // 方块状对象（比字高明显更高）可能是通用检测器漏掉的 DataMatrix：单独裁出再按 DM 读一次。
+                ImageRect probe = r.Inflate(pad * 3, pad * 3).ClampTo(image.Width, image.Height);
+                BarcodeReading? dm = engines.BarcodeReader.Read(image.Crop(probe), EZoneKind.DataMatrix, cancellationToken).FirstOrDefault();
+                if (dm != null)
+                {
+                    Zone dz = MakeZone(EZoneKind.DataMatrix, r.Inflate(pad, pad));
+                    dz.Options.Symbology = dm.Symbology;
+                    result.Zones.Add(dz);
+                    result.Readings[dz.Id] = dm.Offset(probe.X, probe.Y);
+                    continue;
+                }
+            }
+
             result.Zones.Add(MakeZone(kind, r.Inflate(pad, pad)));
         }
 

@@ -13,6 +13,13 @@ namespace DP.LabelInspection.V2.Quality;
 /// </summary>
 public sealed class TextPrintGrader
 {
+    private readonly GradingProfile _p;
+
+    public TextPrintGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
     public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings)
     {
         var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
@@ -42,7 +49,7 @@ public sealed class TextPrintGrader
                 continue;
             }
 
-            contrasts.Add((bgMean - inkMean) * 100 / 255);
+            contrasts.Add(_p.Reflectance(bgMean) - _p.Reflectance(inkMean));
             List<Blob> blobs = ConnectedComponents.Find(ink, 1, out _);
             if (blobs.Count == 0)
             {
@@ -123,19 +130,19 @@ public sealed class TextPrintGrader
         }
 
         double contrast = contrasts.Min();
-        res.Metrics.Add(new QualityMetric("contrast", "字符反差", Math.Round(contrast, 1), GradingThresholds.SymbolContrast.Continuous(contrast), "%"));
+        res.Metrics.Add(new QualityMetric("contrast", "字符反差", Math.Round(contrast, 1), _p.SymbolContrast.Continuous(contrast), "%"));
         double sharp = sharpness.Count > 0 ? sharpness.Average() : 0;
-        res.Metrics.Add(new QualityMetric("edge_sharpness", "边缘锐度", Math.Round(sharp, 3), GradingThresholds.TextEdgeSharpness.Continuous(sharp)));
+        res.Metrics.Add(new QualityMetric("edge_sharpness", "边缘锐度", Math.Round(sharp, 3), _p.TextEdgeSharpness.Continuous(sharp)));
         double strokeCv = strokes.Count >= 2 ? ImageOps.StdDev(strokes.ToArray()) / Math.Max(1e-6, strokes.Average()) : 0;
-        res.Metrics.Add(new QualityMetric("stroke_variation", "笔画宽度变异", Math.Round(strokeCv, 3), GradingThresholds.TextStrokeVariation.Continuous(strokeCv)) { Note = $"平均笔画 {strokes.DefaultIfEmpty(0).Average():F1}px" });
+        res.Metrics.Add(new QualityMetric("stroke_variation", "笔画宽度变异", Math.Round(strokeCv, 3), _p.TextStrokeVariation.Continuous(strokeCv)) { Note = $"平均笔画 {strokes.DefaultIfEmpty(0).Average():F1}px" });
         (double ratio, ImageRect rect) worstVoid = voids.OrderByDescending(v => v.ratio).FirstOrDefault();
-        res.Metrics.Add(new QualityMetric("void_ratio", "笔画空洞率", Math.Round(worstVoid.ratio, 3), GradingThresholds.TextVoidRatio.Continuous(worstVoid.ratio)));
+        res.Metrics.Add(new QualityMetric("void_ratio", "笔画空洞率", Math.Round(worstVoid.ratio, 3), _p.TextVoidRatio.Continuous(worstVoid.ratio)));
         (double ratio, ImageRect rect) worstSpot = spots.OrderByDescending(s => s.ratio).FirstOrDefault();
-        res.Metrics.Add(new QualityMetric("spots", "杂点", Math.Round(worstSpot.ratio, 4), GradingThresholds.TextSpotRatio.Continuous(worstSpot.ratio)) { Note = $"{spots.Count} 处" });
+        res.Metrics.Add(new QualityMetric("spots", "杂点", Math.Round(worstSpot.ratio, 4), _p.TextSpotRatio.Continuous(worstSpot.ratio)) { Note = $"{spots.Count} 处" });
         if (charConfidences != null && charConfidences.Count > 0)
         {
             double minConf = charConfidences.Min();
-            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), GradingThresholds.TextConfidence.Continuous(minConf)));
+            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), _p.TextConfidence.Continuous(minConf)));
         }
         else
         {
@@ -147,12 +154,12 @@ public sealed class TextPrintGrader
         QualityMetric worst = res.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).First();
         res.Grade = worst.Grade;
         res.LimitingMetric = worst.Key;
-        if (GradingThresholds.TextVoidRatio.Discrete(worstVoid.ratio) <= 1 && worstVoid.ratio > 0)
+        if (_p.TextVoidRatio.Discrete(worstVoid.ratio) <= 1 && worstVoid.ratio > 0)
         {
             findings.Add(new Finding("text_void", EVerdict.Review, $"字符笔画缺墨/空洞 {worstVoid.ratio:P0}", worstVoid.rect));
         }
 
-        if (GradingThresholds.TextSpotRatio.Discrete(worstSpot.ratio) <= 1 && worstSpot.ratio > 0)
+        if (_p.TextSpotRatio.Discrete(worstSpot.ratio) <= 1 && worstSpot.ratio > 0)
         {
             findings.Add(new Finding("text_spot", EVerdict.Review, "字符区域内有明显杂点/飞墨", worstSpot.rect));
         }

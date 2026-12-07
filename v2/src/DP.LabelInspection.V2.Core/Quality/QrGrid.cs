@@ -11,9 +11,11 @@ internal sealed class QrGrid
     private readonly (double X, double Y) _u;
     private readonly (double X, double Y) _v;
     private readonly int _dim;
+    private readonly GradingProfile _p;
 
-    public QrGrid(GrayImage image, (double X, double Y) tl, (double X, double Y) tr, (double X, double Y) bl, int dim)
+    public QrGrid(GrayImage image, (double X, double Y) tl, (double X, double Y) tr, (double X, double Y) bl, int dim, GradingProfile profile)
     {
+        _p = profile;
         _image = image;
         _dim = dim;
         double n = dim - 7;
@@ -49,7 +51,7 @@ internal sealed class QrGrid
             }
         }
 
-        return sum / 9 * 100 / 255;
+        return _p.Reflectance(sum / 9);
     }
 
     /// <summary>时序图形交替一致率，用于确定版本尺寸。</summary>
@@ -125,7 +127,7 @@ internal sealed class QrGrid
                 }
 
                 total++;
-                if (_image.Sample(x, y) * 100 / 255 < gtPercent)
+                if (_p.Reflectance(_image.Sample(x, y)) < gtPercent)
                 {
                     dark++;
                 }

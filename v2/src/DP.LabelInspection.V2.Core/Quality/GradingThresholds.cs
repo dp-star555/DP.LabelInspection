@@ -1,33 +1,89 @@
+using System;
+using System.Text.Json.Serialization;
+
 namespace DP.LabelInspection.V2.Quality;
 
 /// <summary>
-/// 各评分参数的分级阈值。码类参数取自 ISO/IEC 15416 / 15415；
-/// 字符、图形、空白为自研经验阈值（已在设计文档列出，可按产线样本校准）。
+/// 评分参数分级阈值与反射率标定，随配方保存（<c>InspectionRecipe.Grading</c>），可按产线样本校准。
+/// 码类参数默认值取自 ISO/IEC 15416 / 15415；字符、图形、空白为自研经验值。
 /// </summary>
-public static class GradingThresholds
+public sealed class GradingProfile
 {
+    /// <summary>默认实例（只读用途；需要修改请 new 一个）。</summary>
+    public static GradingProfile Default { get; } = new();
+
     // ---- ISO 15416 一维码（反射率单位：%） ----
-    public static readonly GradeThresholds SymbolContrast = new(70, 55, 40, 20, true);
-    public static readonly GradeThresholds LinearModulation = new(0.70, 0.60, 0.50, 0.40, true);
-    public static readonly GradeThresholds LinearDefects = new(0.15, 0.20, 0.25, 0.30, false);
-    public static readonly GradeThresholds LinearDecodability = new(0.62, 0.50, 0.37, 0.25, true);
-    public const double MinEdgeContrast = 15;
+    public GradeThresholds SymbolContrast { get; set; } = new(70, 55, 40, 20, true);
+    public GradeThresholds LinearModulation { get; set; } = new(0.70, 0.60, 0.50, 0.40, true);
+    public GradeThresholds LinearDefects { get; set; } = new(0.15, 0.20, 0.25, 0.30, false);
+    public GradeThresholds LinearDecodability { get; set; } = new(0.62, 0.50, 0.37, 0.25, true);
+    public double MinEdgeContrast { get; set; } = 15;
 
     // ---- ISO 15415 二维码 ----
-    public static readonly GradeThresholds MatrixModulation = new(0.50, 0.40, 0.30, 0.20, true);
-    public static readonly GradeThresholds AxialNonUniformity = new(0.06, 0.08, 0.10, 0.12, false);
-    public static readonly GradeThresholds GridNonUniformity = new(0.38, 0.50, 0.63, 0.75, false);
+    public GradeThresholds MatrixModulation { get; set; } = new(0.50, 0.40, 0.30, 0.20, true);
+    public GradeThresholds AxialNonUniformity { get; set; } = new(0.06, 0.08, 0.10, 0.12, false);
+    public GradeThresholds GridNonUniformity { get; set; } = new(0.38, 0.50, 0.63, 0.75, false);
 
     // ---- 字符（自研） ----
-    public static readonly GradeThresholds TextEdgeSharpness = new(0.45, 0.35, 0.25, 0.15, true);
-    public static readonly GradeThresholds TextStrokeVariation = new(0.12, 0.18, 0.25, 0.35, false);
-    public static readonly GradeThresholds TextVoidRatio = new(0.01, 0.03, 0.06, 0.10, false);
-    public static readonly GradeThresholds TextSpotRatio = new(0.004, 0.01, 0.02, 0.04, false);
-    public static readonly GradeThresholds TextConfidence = new(0.95, 0.90, 0.80, 0.60, true);
+    public GradeThresholds TextEdgeSharpness { get; set; } = new(0.45, 0.35, 0.25, 0.15, true);
+    public GradeThresholds TextStrokeVariation { get; set; } = new(0.12, 0.18, 0.25, 0.35, false);
+    public GradeThresholds TextVoidRatio { get; set; } = new(0.01, 0.03, 0.06, 0.10, false);
+    public GradeThresholds TextSpotRatio { get; set; } = new(0.004, 0.01, 0.02, 0.04, false);
+    public GradeThresholds TextConfidence { get; set; } = new(0.95, 0.90, 0.80, 0.60, true);
+
+    /// <summary>单字与字库参考的差异面积比（缺墨+多墨 / 参考墨迹）。</summary>
+    public GradeThresholds GlyphDifference { get; set; } = new(0.05, 0.10, 0.15, 0.22, false);
 
     // ---- 图形（自研） ----
-    public static readonly GradeThresholds GraphicCorrelation = new(0.95, 0.90, 0.85, 0.75, true);
+    public GradeThresholds GraphicCorrelation { get; set; } = new(0.95, 0.90, 0.85, 0.75, true);
 
     /// <summary>缺陷面积 / 允许面积。</summary>
-    public static readonly GradeThresholds DefectAreaRatio = new(0.25, 0.50, 0.75, 1.0, false);
+    public GradeThresholds DefectAreaRatio { get; set; } = new(0.25, 0.50, 0.75, 1.0, false);
+
+    /// <summary>反射率标定。未启用时反射率 = 灰度/255。</summary>
+    public ReflectanceCalibration Calibration { get; set; } = new();
+
+    /// <summary>灰度 → 反射率(%)。</summary>
+    public double Reflectance(double gray)
+    {
+        return Calibration.Enabled ? Calibration.Map(gray) : gray * 100.0 / 255.0;
+    }
+}
+
+/// <summary>
+/// 反射率线性标定：用标准校准卡（已知暗/亮块反射率）在本工位拍一次，记录两块的实测灰度，
+/// 之后所有评分把灰度换算为标定反射率，使 SC/ECmin 等绝对值可与验码仪对照。
+/// </summary>
+public sealed class ReflectanceCalibration
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>暗块实测灰度。</summary>
+    public double MeasuredDark { get; set; } = 10;
+
+    /// <summary>亮块实测灰度。</summary>
+    public double MeasuredLight { get; set; } = 245;
+
+    /// <summary>暗块标称反射率(%)。</summary>
+    public double ReferenceDark { get; set; } = 5;
+
+    /// <summary>亮块标称反射率(%)。</summary>
+    public double ReferenceLight { get; set; } = 85;
+
+    [JsonIgnore]
+    public bool IsValid
+    {
+        get { return MeasuredLight - MeasuredDark >= 10 && ReferenceLight > ReferenceDark; }
+    }
+
+    public double Map(double gray)
+    {
+        if (!IsValid)
+        {
+            return gray * 100.0 / 255.0;
+        }
+
+        double r = ReferenceDark + (gray - MeasuredDark) * (ReferenceLight - ReferenceDark) / (MeasuredLight - MeasuredDark);
+        return Math.Clamp(r, 0, 100);
+    }
 }
