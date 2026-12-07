@@ -31,7 +31,7 @@ namespace DP.LabelInspection.V2.Wpf.ViewModels;
 /// 工作台主视图模型。所有耗时操作在后台执行并可取消；任何异常都只更新状态栏/弹窗，不让程序退出。
 /// 检测期间锁定配方编辑，避免检测依据在运行中被修改（检测使用配方快照）。
 /// </summary>
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly JobDataQueue _queue = new();
     private InspectionRecipe _recipe = new();
@@ -98,6 +98,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _detModelPath = det ?? "";
         _recDictPath = dict ?? "";
         UpdateEngineStatus();
+        InitializeQualityFeatures();
     }
 
     /// <summary>界面请求“适应窗口”。</summary>
@@ -490,7 +491,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public InspectionEngines CreateEngines()
     {
-        return new InspectionEngines { BarcodeReader = new ZxingBarcodeReader(), TextRecognizer = _recognizer, TextDetector = _detector };
+        return new InspectionEngines { BarcodeReader = new ZxingBarcodeReader(), TextRecognizer = _recognizer, TextDetector = _detector, GlyphLibraries = _glyphStore };
     }
 
     /// <summary>启动时自动加载已找到的模型（失败只提示，不阻止使用读码/质量功能）。</summary>
@@ -797,6 +798,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Raise(p);
         }
+
+        RefreshGradingView();
     }
 
     public bool ConfirmDiscard()

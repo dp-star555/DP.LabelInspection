@@ -177,6 +177,102 @@ public sealed class ZoneViewModel : ObservableObject
         get { return !string.IsNullOrEmpty(Model.Options.ReferenceImage); }
     }
 
+    // ---------- 单字字库 ----------
+
+    public string GlyphLibraryId
+    {
+        get { return Model.Options.GlyphLibraryId ?? ""; }
+        set
+        {
+            Update(() => Model.Options.GlyphLibraryId = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+            Raise(nameof(GlyphText));
+        }
+    }
+
+    public int GlyphLibraryRevision
+    {
+        get { return Model.Options.GlyphLibraryRevision; }
+        set
+        {
+            Update(() => Model.Options.GlyphLibraryRevision = Math.Max(0, value));
+            Raise(nameof(GlyphText));
+        }
+    }
+
+    public string GlyphText
+    {
+        get
+        {
+            return string.IsNullOrEmpty(Model.Options.GlyphLibraryId)
+                ? "未绑定字库：不做单字比对"
+                : $"已绑定字库 {Model.Options.GlyphLibraryId} r{Model.Options.GlyphLibraryRevision}";
+        }
+    }
+
+    public void SetGlyphBinding(string? id, int revision)
+    {
+        Model.Options.GlyphLibraryId = id;
+        Model.Options.GlyphLibraryRevision = revision;
+        Raise(nameof(GlyphLibraryId));
+        Raise(nameof(GlyphLibraryRevision));
+        Raise(nameof(GlyphText));
+        OnEdited();
+    }
+
+    // ---------- 良品统计异常检测 ----------
+
+    public bool HasAnomalyModel
+    {
+        get { return Model.Options.AnomalyModel != null; }
+    }
+
+    public string AnomalyText
+    {
+        get
+        {
+            Anomaly.AnomalyModel? m = Model.Options.AnomalyModel;
+            return m == null ? "未训练：不做良品统计比对" : $"已用 {m.SampleCount} 张良品训练（{m.TrainedAt:yyyy-MM-dd HH:mm}，{m.Width}×{m.Height}）";
+        }
+    }
+
+    public double AnomalySigma
+    {
+        get { return Model.Options.AnomalyModel?.Sigma ?? 4; }
+        set { UpdateAnomaly(m => m.Sigma = Math.Clamp(value, 1, 20)); }
+    }
+
+    public int AnomalyMinDifference
+    {
+        get { return Model.Options.AnomalyModel?.MinDifference ?? 40; }
+        set { UpdateAnomaly(m => m.MinDifference = Math.Clamp(value, 1, 255)); }
+    }
+
+    public int AnomalyMaxDefectArea
+    {
+        get { return Model.Options.AnomalyModel?.MaxDefectArea ?? 20; }
+        set { UpdateAnomaly(m => m.MaxDefectArea = Math.Max(1, value)); }
+    }
+
+    public void SetAnomalyModel(Anomaly.AnomalyModel? model)
+    {
+        Model.Options.AnomalyModel = model;
+        Raise(nameof(HasAnomalyModel));
+        Raise(nameof(AnomalyText));
+        Raise(nameof(AnomalySigma));
+        Raise(nameof(AnomalyMinDifference));
+        Raise(nameof(AnomalyMaxDefectArea));
+        OnEdited();
+    }
+
+    private void UpdateAnomaly(Action<Anomaly.AnomalyModel> apply)
+    {
+        if (Model.Options.AnomalyModel != null)
+        {
+            apply(Model.Options.AnomalyModel);
+            OnEdited();
+        }
+    }
+
     public bool IsSelected
     {
         get { return _isSelected; }

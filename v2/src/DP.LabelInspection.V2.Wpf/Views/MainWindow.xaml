@@ -231,6 +231,40 @@
                                         </TextBlock>
                                     </StackPanel>
                                 </GroupBox>
+                                <GroupBox Header="单字字库比对" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding GlyphText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="字库" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBox Width="110" Text="{Binding GlyphLibraryId}" />
+                                            <TextBlock Text=" 版本" VerticalAlignment="Center" Margin="6,0" />
+                                            <TextBox Width="40" Text="{Binding GlyphLibraryRevision}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                                            <Button Content="从当前图采集" Command="{Binding DataContext.CaptureGlyphsCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" ToolTip="当前图须为良品；字符身份取最近一次识别结果或固定期望值，发布为字库新版本并绑定" />
+                                            <Button Content="改用最新版本" Command="{Binding DataContext.UseLatestGlyphsCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" />
+                                            <Button Content="解绑" Command="{Binding DataContext.UnbindGlyphsCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="良品统计比对（多张良品训练）">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding AnomalyText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                        <StackPanel Orientation="Horizontal" IsEnabled="{Binding HasAnomalyModel}">
+                                            <TextBlock Text="σ倍数" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                            <TextBox Width="40" Text="{Binding AnomalySigma}" />
+                                            <TextBlock Text=" 最小灰度差" VerticalAlignment="Center" Margin="6,0,4,0" />
+                                            <TextBox Width="40" Text="{Binding AnomalyMinDifference}" />
+                                            <TextBlock Text=" 允许块(px)" VerticalAlignment="Center" Margin="6,0,4,0" />
+                                            <TextBox Width="40" Text="{Binding AnomalyMaxDefectArea}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                                            <Button Content="选择良品训练…" Command="{Binding DataContext.TrainAnomalyCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" ToolTip="选择至少 3 张同版式良品图，逐像素统计均值/波动" />
+                                            <Button Content="清除模型" Command="{Binding DataContext.ClearAnomalyCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" />
+                                            <Button Content="作为校准卡测量" Command="{Binding DataContext.MeasureCalibrationCommand, RelativeSource={RelativeSource AncestorType=TabControl}}" ToolTip="区域框住校准卡的暗块和亮块，测得灰度写入“设置-反射率标定”" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </GroupBox>
                                 <GroupBox Header="质量明细（最近一次检测）">
                                     <ItemsControl ItemsSource="{Binding DataContext.SelectedMetrics, RelativeSource={RelativeSource AncestorType=TabControl}}">
                                         <ItemsControl.ItemTemplate>
@@ -342,6 +376,50 @@
                                     <TextBlock Grid.Row="4" Text="单区域超时(ms)" VerticalAlignment="Center" />
                                     <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ZoneTimeoutMs}" />
                                 </Grid>
+                            </GroupBox>
+                            <GroupBox Header="反射率标定（与验码仪对照）">
+                                <StackPanel IsEnabled="{Binding IsEditable}">
+                                    <CheckBox Content="启用标定" IsChecked="{Binding CalibrationEnabled}" />
+                                    <Grid Margin="0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="70" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition /><RowDefinition /><RowDefinition />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Column="1" Text="实测灰度" Style="{StaticResource Caption}" />
+                                        <TextBlock Grid.Column="2" Text="标称反射率(%)" Style="{StaticResource Caption}" />
+                                        <TextBlock Grid.Row="1" Text="暗块" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CalMeasuredDark}" />
+                                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding CalReferenceDark}" />
+                                        <TextBlock Grid.Row="2" Text="亮块" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CalMeasuredLight}" />
+                                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding CalReferenceLight}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding CalibrationText}" TextWrapping="Wrap" Foreground="#444" />
+                                    <TextBlock Text="实测灰度可在“区域”页选中框住校准卡的区域后点“作为校准卡测量”自动填入。" TextWrapping="Wrap" Foreground="#666" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="评级阈值（A/B/C/D 边界，随配方保存）">
+                                <StackPanel IsEnabled="{Binding IsEditable}">
+                                    <DataGrid ItemsSource="{Binding Thresholds}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" MaxHeight="320">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="类别" Binding="{Binding Group}" IsReadOnly="True" Width="50" />
+                                            <DataGridTextColumn Header="参数" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
+                                            <DataGridTextColumn Header="方向" Binding="{Binding Direction}" IsReadOnly="True" Width="60" />
+                                            <DataGridTextColumn Header="A" Binding="{Binding A}" Width="45" />
+                                            <DataGridTextColumn Header="B" Binding="{Binding B}" Width="45" />
+                                            <DataGridTextColumn Header="C" Binding="{Binding C}" Width="45" />
+                                            <DataGridTextColumn Header="D" Binding="{Binding D}" Width="45" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                                        <TextBlock Text="一维码最小边缘反差 ECmin(%)" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Width="50" Text="{Binding MinEdgeContrast}" />
+                                        <Button Content="恢复默认阈值" Command="{Binding ResetThresholdsCommand}" Margin="12,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Text="非单调的修改（例如越大越好时 A &lt; B）会被拒绝。" Foreground="#666" TextWrapping="Wrap" />
+                                </StackPanel>
                             </GroupBox>
                             <GroupBox Header="飞桨 OCR 模型（ONNX）">
                                 <StackPanel>

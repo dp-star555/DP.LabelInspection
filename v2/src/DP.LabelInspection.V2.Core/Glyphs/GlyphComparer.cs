@@ -148,4 +148,12 @@ public sealed class GlyphComparer
 
         return result.Values.ToList();
     }
+
+    /// <summary>按区域采集（与检测时相同的切行方式），用于界面“采集字库”。</summary>
+    public static List<GlyphReference> CaptureZone(GrayImage image, ImageRect zoneRect, bool multiLine, string text, string? source = null)
+    {
+        ImageRect rect = zoneRect.ClampTo(image.Width, image.Height);
+        List<ImageRect> lines = Inspection.TextLineSplitter.Split(image, rect, multiLine);
+        return Capture(image, lines, text.Replace("\r", "").Replace("\n", ""), source);
+    }
 }
