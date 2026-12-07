@@ -20,6 +20,12 @@ public sealed class ZoneOptions
     /// <summary>识别置信度下限，低于即视为读取不可靠（待复核）。</summary>
     public double MinConfidence { get; set; } = 0.80;
 
+    /// <summary>单字比对使用的字库 Id；为空表示不做单字比对。</summary>
+    public string? GlyphLibraryId { get; set; }
+
+    /// <summary>绑定的字库版本（固定版本，字库更新不会悄悄改变已发布配方的判定）。</summary>
+    public int GlyphLibraryRevision { get; set; }
+
     // ---------- 码 ----------
 
     /// <summary>期望码制；Unknown 表示接受区域类型对应的任意码制。</summary>
@@ -44,6 +50,11 @@ public sealed class ZoneOptions
 
     /// <summary>图形区：允许的最大单个缺陷面积（像素）。</summary>
     public int MaxDefectArea { get; set; } = 20;
+
+    // ---------- 统计异常检测（任意区域可选） ----------
+
+    /// <summary>由多张良品训练得到的逐像素统计模型；为空表示不做异常检测。</summary>
+    public Anomaly.AnomalyModel? AnomalyModel { get; set; }
 
     public ZoneOptions Clone()
     {

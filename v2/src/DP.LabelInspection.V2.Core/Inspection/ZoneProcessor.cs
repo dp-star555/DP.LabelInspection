@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using DP.LabelInspection.V2.Anomaly;
 using DP.LabelInspection.V2.Content;
 using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Glyphs;
 using DP.LabelInspection.V2.Imaging;
 using DP.LabelInspection.V2.Quality;
 using DP.LabelInspection.V2.Recipes;
@@ -98,6 +100,14 @@ internal sealed class ZoneProcessor
                 break;
         }
 
+        if (zone.Options.AnomalyModel != null && (tasks & EZoneTasks.Grade) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            QualityMetric anomaly = new AnomalyDetector(_grading).Detect(image, rect, zone.Options.AnomalyModel, result.Findings);
+            result.Quality ??= new QualityResult { Method = "良品统计异常检测" };
+            result.Quality.AddAndRecompute(anomaly);
+        }
+
         ApplyGradeRequirement(zone, result);
         result.ComputeVerdict();
         return result;
@@ -149,7 +159,42 @@ internal sealed class ZoneProcessor
         {
             ct.ThrowIfCancellationRequested();
             result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings);
+            if (!string.IsNullOrWhiteSpace(zone.Options.GlyphLibraryId))
+            {
+                CompareGlyphs(image, zone, rect, lines, result);
+            }
         }
+    }
+
+    private void CompareGlyphs(GrayImage image, Zone zone, ImageRect rect, List<ImageRect> lines, ZoneResult result)
+    {
+        string id = zone.Options.GlyphLibraryId!;
+        GlyphLibrary? library = _engines.GlyphLibraries?.Get(id, zone.Options.GlyphLibraryRevision);
+        if (library == null)
+        {
+            result.Add(new Finding("glyph_library_missing", EVerdict.Error, $"字库 {id} r{zone.Options.GlyphLibraryRevision} 不存在或未加载", rect));
+            return;
+        }
+
+        // 字符身份：优先用识别结果（且只在识别可靠时），否则退回固定期望值。
+        List<string>? texts = null;
+        if (result.Recognition != null && result.Recognition.Reliable && result.Recognition.Lines.Count == lines.Count)
+        {
+            texts = result.Recognition.Lines.Select(l => l.Text).ToList();
+        }
+        else if (!string.IsNullOrEmpty(zone.Content.Expected))
+        {
+            texts = zone.Content.Expected.Replace("\r", "").Split('\n').ToList();
+        }
+
+        if (texts == null)
+        {
+            result.Add(new Finding("glyph_identity_unknown", EVerdict.Review, "无可靠识别结果也无固定期望值，无法确定字符身份，跳过单字比对", rect));
+            return;
+        }
+
+        QualityMetric metric = new GlyphComparer(_grading).Compare(image, lines, texts, library, result.Findings);
+        result.Quality!.AddAndRecompute(metric);
     }
 
     private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, CancellationToken ct)

@@ -32,7 +32,7 @@ public sealed class GradingProfile
     public GradeThresholds TextConfidence { get; set; } = new(0.95, 0.90, 0.80, 0.60, true);
 
     /// <summary>单字与字库参考的差异面积比（缺墨+多墨 / 参考墨迹）。</summary>
-    public GradeThresholds GlyphDifference { get; set; } = new(0.05, 0.10, 0.15, 0.22, false);
+    public GradeThresholds GlyphDifference { get; set; } = new(0.03, 0.06, 0.10, 0.15, false);
 
     // ---- 图形（自研） ----
     public GradeThresholds GraphicCorrelation { get; set; } = new(0.95, 0.90, 0.85, 0.75, true);

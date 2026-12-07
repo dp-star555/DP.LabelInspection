@@ -11,4 +11,7 @@ public sealed class InspectionEngines
     public ITextDetector? TextDetector { get; init; }
 
     public IBarcodeReader? BarcodeReader { get; init; }
+
+    /// <summary>字库来源（单字比对）。</summary>
+    public Glyphs.IGlyphLibraryProvider? GlyphLibraries { get; init; }
 }

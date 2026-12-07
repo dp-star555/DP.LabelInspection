@@ -54,7 +54,10 @@ public static class RecipeValidator
                 v.Warnings.Add($"区域 {n} 类型为{z.Kind.ToDisplay()}，不支持识别，已忽略识别项目");
             }
 
-            if (!z.Content.IsEmpty && !recognize)
+            bool expectedIsGlyphIdentity = !string.IsNullOrWhiteSpace(z.Options.GlyphLibraryId)
+                && !string.IsNullOrEmpty(z.Content.Expected)
+                && string.IsNullOrEmpty(z.Content.Pattern) && z.Content.MinLength == 0 && z.Content.MaxLength == 0 && string.IsNullOrEmpty(z.Content.AllowedChars);
+            if (!z.Content.IsEmpty && !recognize && !expectedIsGlyphIdentity)
             {
                 v.Errors.Add($"区域 {n} 配置了内容约束但未启用识别");
             }
@@ -71,9 +74,41 @@ public static class RecipeValidator
                 }
             }
 
-            if (z.Kind == EZoneKind.Graphic && (z.Tasks & EZoneTasks.Grade) != 0 && string.IsNullOrEmpty(z.Options.ReferenceImage))
+            if (z.Kind == EZoneKind.Graphic && (z.Tasks & EZoneTasks.Grade) != 0 && string.IsNullOrEmpty(z.Options.ReferenceImage) && z.Options.AnomalyModel == null)
             {
                 v.Warnings.Add($"图形区 {n} 未采集参考图，只能评估对比度，无法检测缺墨/多墨");
+            }
+
+            if (!string.IsNullOrWhiteSpace(z.Options.GlyphLibraryId))
+            {
+                if (z.Kind != EZoneKind.Text && z.Kind != EZoneKind.Auto)
+                {
+                    v.Warnings.Add($"区域 {n} 不是字符区，单字字库比对不会执行");
+                }
+                else if ((z.Tasks & EZoneTasks.Grade) == 0)
+                {
+                    v.Errors.Add($"区域 {n} 绑定了字库但未启用质量检测");
+                }
+                else if (z.Options.GlyphLibraryRevision <= 0)
+                {
+                    v.Errors.Add($"区域 {n} 绑定字库 {z.Options.GlyphLibraryId} 时必须指定版本");
+                }
+                else if ((z.Tasks & EZoneTasks.Recognize) == 0 && string.IsNullOrEmpty(z.Content.Expected))
+                {
+                    v.Errors.Add($"区域 {n} 单字比对需要识别结果或固定期望值来确定字符身份");
+                }
+            }
+
+            if (z.Options.AnomalyModel != null)
+            {
+                if (!z.Options.AnomalyModel.IsValid)
+                {
+                    v.Errors.Add($"区域 {n} 的良品统计模型无效（至少 {Anomaly.AnomalyTrainer.MinSamples} 张良品）");
+                }
+                else if ((z.Tasks & EZoneTasks.Grade) == 0)
+                {
+                    v.Warnings.Add($"区域 {n} 已训练良品统计模型但未启用质量检测，模型不会生效");
+                }
             }
         }
 

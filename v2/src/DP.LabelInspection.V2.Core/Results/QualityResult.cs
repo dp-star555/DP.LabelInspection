@@ -26,4 +26,24 @@ public sealed class QualityResult
 
     /// <summary>综合等级由哪个参数决定（最差项）。</summary>
     public string? LimitingMetric { get; set; }
+
+    /// <summary>追加参数后按“最差项决定”重新计算综合等级。</summary>
+    public void AddAndRecompute(QualityMetric metric)
+    {
+        Metrics.Add(metric);
+        QualityMetric? worst = null;
+        foreach (QualityMetric m in Metrics)
+        {
+            if (m.Applicable && !m.Informational && (worst == null || m.Grade < worst.Grade))
+            {
+                worst = m;
+            }
+        }
+
+        if (worst != null)
+        {
+            Grade = worst.Grade;
+            LimitingMetric = worst.Key;
+        }
+    }
 }
