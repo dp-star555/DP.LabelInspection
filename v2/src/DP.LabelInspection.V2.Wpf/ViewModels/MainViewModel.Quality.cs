@@ -42,6 +42,55 @@ public sealed partial class MainViewModel
 
     public ICommand MeasureCalibrationCommand { get; private set; } = null!;
 
+    /// <summary>整标良品训练：多张同版式良品图训练整张标签的统计模型（码与可变内容自动排除）。</summary>
+    public ICommand TrainLabelModelCommand { get; private set; } = null!;
+
+    public ICommand ClearLabelModelCommand { get; private set; } = null!;
+
+    public string LabelModelText
+    {
+        get
+        {
+            AnomalyModel? m = _recipe.LabelModel;
+            return m == null
+                ? "未训练（可选：用 ≥3 张良品训练后，可检出断笔、污渍、墨点等无需逐区设置的缺陷）"
+                : $"已训练：{m.SampleCount} 张良品，区域 {_recipe.LabelModelRect}，笔画约 {m.StrokeWidth:F1}px，最大允许异常 {m.MaxDefectArea}px，训练于 {m.TrainedAt:yyyy-MM-dd HH:mm}";
+        }
+    }
+
+    public bool DetectLabelRegion
+    {
+        get { return _recipe.AutoZoning.DetectLabelRegion; }
+        set
+        {
+            _recipe.AutoZoning.DetectLabelRegion = value;
+            MarkDirty();
+            Raise();
+        }
+    }
+
+    public bool DetectFadedCodes
+    {
+        get { return _recipe.AutoZoning.DetectFadedCodes; }
+        set
+        {
+            _recipe.AutoZoning.DetectFadedCodes = value;
+            MarkDirty();
+            Raise();
+        }
+    }
+
+    public bool DetectOrientation
+    {
+        get { return _recipe.AutoZoning.DetectOrientation; }
+        set
+        {
+            _recipe.AutoZoning.DetectOrientation = value;
+            MarkDirty();
+            Raise();
+        }
+    }
+
     public ICommand ResetThresholdsCommand { get; private set; } = null!;
 
     public bool CalibrationEnabled
@@ -110,6 +159,8 @@ public sealed partial class MainViewModel
         UnbindGlyphsCommand = new RelayCommand(() => SelectedZone?.SetGlyphBinding(null, 0), () => !IsBusy && SelectedZone != null && SelectedZone.GlyphLibraryId.Length > 0);
         TrainAnomalyCommand = new AsyncRelayCommand(TrainAnomalyAsync, ShowError, () => !IsBusy && SelectedZone != null);
         ClearAnomalyCommand = new RelayCommand(() => SelectedZone?.SetAnomalyModel(null), () => !IsBusy && SelectedZone != null && SelectedZone.HasAnomalyModel);
+        TrainLabelModelCommand = new AsyncRelayCommand(TrainLabelModelAsync, ShowError, () => !IsBusy);
+        ClearLabelModelCommand = new RelayCommand(ClearLabelModel, () => !IsBusy && _recipe.LabelModel != null);
         MeasureCalibrationCommand = new RelayCommand(MeasureCalibration, () => !IsBusy && SelectedZone != null && _gray != null);
         ResetThresholdsCommand = new RelayCommand(ResetThresholds, () => !IsBusy);
         RefreshGradingView();
@@ -330,6 +381,57 @@ public sealed partial class MainViewModel
 
             target.SetAnomalyModel(model);
             Status = $"{target.Name} 已用 {model.SampleCount} 张良品训练统计模型";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ClearLabelModel()
+    {
+        _recipe.LabelModel = null;
+        _recipe.LabelModelRect = default;
+        MarkDirty();
+        Raise(nameof(LabelModelText));
+        Status = "已清除整标良品模型";
+    }
+
+    /// <summary>选择多张同版式良品图训练整标模型（自动找纸面、全局+分块配准、按笔画宽设定容差与允许面积）。</summary>
+    private async Task TrainLabelModelAsync()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = $"选择至少 {AnomalyTrainer.MinSamples} 张整标良品图（同一版式、同一相机）",
+            Multiselect = true,
+            Filter = "图像|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff|所有文件|*.*",
+        };
+        if (dlg.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (dlg.FileNames.Length < AnomalyTrainer.MinSamples)
+        {
+            Status = $"至少需要 {AnomalyTrainer.MinSamples} 张良品（已选 {dlg.FileNames.Length} 张）";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            Status = $"正在用 {dlg.FileNames.Length} 张良品训练整标模型 …";
+            string[] files = dlg.FileNames;
+            (AnomalyModel model, ImageRect rect) = await Task.Run(() =>
+            {
+                var goods = files.Select(f => WpfImageConverter.ToGray(WpfImageConverter.LoadBitmap(f))).ToList();
+                return AnomalyTrainer.TrainLabel(goods);
+            });
+            _recipe.LabelModel = model;
+            _recipe.LabelModelRect = rect;
+            MarkDirty();
+            Raise(nameof(LabelModelText));
+            Status = $"整标良品模型已训练：{model.SampleCount} 张，区域 {rect}（每次检测都与之比对；码与绑定内容按可变内容排除）";
         }
         finally
         {

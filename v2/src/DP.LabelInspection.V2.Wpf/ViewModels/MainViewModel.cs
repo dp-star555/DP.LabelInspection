@@ -794,7 +794,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Warnings.Add(w);
         }
 
-        foreach (string p in new[] { nameof(Title), nameof(RecipeName), nameof(ZoningMode), nameof(ModeHint), nameof(AnchorEnabled), nameof(AnchorText), nameof(AnchorSearchRadius), nameof(MissingJobDataVerdict), nameof(UnmatchedObjectVerdict), nameof(StrayInkArea), nameof(AutoMinGrade), nameof(ZoneTimeoutMs) })
+        foreach (string p in new[] { nameof(Title), nameof(RecipeName), nameof(ZoningMode), nameof(ModeHint), nameof(AnchorEnabled), nameof(AnchorText), nameof(AnchorSearchRadius), nameof(MissingJobDataVerdict), nameof(UnmatchedObjectVerdict), nameof(StrayInkArea), nameof(AutoMinGrade), nameof(ZoneTimeoutMs), nameof(LabelModelText), nameof(DetectLabelRegion), nameof(DetectFadedCodes), nameof(DetectOrientation) })
         {
             Raise(p);
         }

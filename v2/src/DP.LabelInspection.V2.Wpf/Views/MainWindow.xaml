@@ -377,6 +377,22 @@
                                     <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ZoneTimeoutMs}" />
                                 </Grid>
                             </GroupBox>
+                            <GroupBox Header="自动分区（适应不同现场）">
+                                <StackPanel IsEnabled="{Binding IsEditable}">
+                                    <CheckBox Content="先定位标签纸面，只在纸面内分区（排除底纸/设备背景）" IsChecked="{Binding DetectLabelRegion}" Margin="0,2" />
+                                    <CheckBox Content="读不出的码按结构分区并判 NG（褪色条码、污损二维码）" IsChecked="{Binding DetectFadedCodes}" Margin="0,2" />
+                                    <CheckBox Content="自动判断文字方向，标签转 90° 时旋正后检测" IsChecked="{Binding DetectOrientation}" Margin="0,2" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="整标良品比对（多张良品训练）">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding LabelModelText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                    <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsEditable}">
+                                        <Button Content="选择整标良品训练…" Command="{Binding TrainLabelModelCommand}" ToolTip="选择至少 3 张同版式良品整图；条码/二维码和与下发数据绑定的内容自动按可变内容排除" />
+                                        <Button Content="清除模型" Command="{Binding ClearLabelModelCommand}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </GroupBox>
                             <GroupBox Header="反射率标定（与验码仪对照）">
                                 <StackPanel IsEnabled="{Binding IsEditable}">
                                     <CheckBox Content="启用标定" IsChecked="{Binding CalibrationEnabled}" />

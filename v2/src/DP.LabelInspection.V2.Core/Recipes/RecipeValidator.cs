@@ -112,6 +112,18 @@ public static class RecipeValidator
             }
         }
 
+        if (recipe.LabelModel != null)
+        {
+            if (!recipe.LabelModel.IsValid || recipe.LabelModelRect.IsEmpty)
+            {
+                v.Errors.Add($"整标良品模型无效（至少 {Anomaly.AnomalyTrainer.MinSamples} 张良品，且需有比对区域）");
+            }
+            else if (recipe.LabelModel.Width != recipe.LabelModelRect.Width || recipe.LabelModel.Height != recipe.LabelModelRect.Height)
+            {
+                v.Errors.Add($"整标良品模型尺寸 {recipe.LabelModel.Width}x{recipe.LabelModel.Height} 与比对区域 {recipe.LabelModelRect} 不一致");
+            }
+        }
+
         if (recipe.ZoningMode == EZoningMode.Auto && recipe.Zones.Any(z => z.Kind != EZoneKind.Ignore))
         {
             v.Warnings.Add("自动分区模式下人工区域只有“忽略区”生效；需要人工区与自动区并存请使用混合模式");
