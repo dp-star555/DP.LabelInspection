@@ -4,16 +4,39 @@
 
 ## 运行
 
+有两个界面程序，可以并存：
+
+- **标签检测 Studio**（`DP.LabelInspection.V2.Studio`，新版界面）：工作台、字库制作、良品模型 · 标定 · 评级、节点配置四个页面，界面全部来自可复用的 `Wpf.Workbench` / `Wpf.Controls` 库。
+- 旧工作台（`DP.LabelInspection.V2.Wpf`）：保留不动，便于对照。
+
 ```powershell
 cd v2
 dotnet build DP.LabelInspection.V2.sln -c Release
-dotnet run --project src/DP.LabelInspection.V2.Wpf -c Release
+dotnet run --project src/DP.LabelInspection.V2.Studio -c Release      # 新版 Studio
+dotnet run --project src/DP.LabelInspection.V2.Wpf -c Release         # 旧工作台
 dotnet test tests/DP.LabelInspection.V2.Tests
+
+# 发布成一个文件夹，拷到其它电脑直接运行（需要目标机装 .NET 8 桌面运行时；加 --self-contained true 则不需要）
+dotnet publish src/DP.LabelInspection.V2.Studio -c Release -r win-x64 --self-contained false -o publish/Studio
 ```
 
-飞桨模型放到 WPF 程序目录的 `models/`（`rec.onnx`、`dict.txt`，可选 `det.onnx`），或设置环境变量 `DP_LABEL_REC_MODEL` / `DP_LABEL_REC_DICT` / `DP_LABEL_DET_MODEL`，也可以在“设置”页手动加载。没有模型时，读码与质量评分照常可用，字符区域会明确报“引擎不可用”。
+飞桨模型放到程序目录的 `models/`（`rec.onnx`、`dict.txt`，可选 `det.onnx`），或设置环境变量 `DP_LABEL_REC_MODEL` / `DP_LABEL_REC_DICT` / `DP_LABEL_DET_MODEL`，也可以在“设置”页手动加载。没有模型时，读码与质量评分照常可用，字符区域会明确报“引擎不可用”。
 
-## 工作台用法
+## Studio 用法
+
+顶栏切换四个页面（Ctrl+1…4），切页不丢状态；前三个页面编辑同一份“工作台配方”，顶栏右侧新建 / 打开 / 保存（Ctrl+S）。
+
+1. **工作台**：打开图像（Ctrl+O 或拖入），画区域或“自动分区”，右侧“区域 / 数据绑定 / 设置 / 引擎”四页设置，F5 检测。顶部可切换人工 / 自动 / 混合模式，开关区域、自动结果、缺陷、纸面、成像五个图层；底部结果表可按“全部 / NG / 复核 / 成像”过滤，下方是各阶段耗时条。
+2. **字库制作**：左侧选字库或新建；中间“采集”选文字区域和字符身份来源（识别结果 / 固定期望值 / 手动输入），加入多张良品（或“用当前图”），自动切字配对；点字符看“字库参考 / 本次采集 / 差异”，逐字决定采用、保留或删除；“试比对”用草稿检一张图（可以是 NG 样张）；右侧“发布为 rN”生成新修订，可选让当前区域引用新版本。旧修订只读保留。
+3. **良品 · 标定 · 评级**：
+   - 良品模型：选“整张标签”或某个区域，加入 ≥3 张良品，训练后显示均值图和良品波动热度图，并自动做留一法自检（每张良品都应通过）；右侧可调判定倍数、最小灰度差、允许异常块、边缘容差。
+   - 反射率标定：把“暗块 / 亮块”两个框拖到校准卡上，点“测量”，填标称反射率。
+   - 评级阈值：按码 / 一维码 / 二维码 / 字符 / 图形分组编辑 A/B/C/D 分界，“当前值”列显示最近一次检测的实测值和等级；“影响预览”用一批图比较基线阈值与当前阈值的判定差异。
+4. **节点配置**：把配方连同识别模型、字库修订、样张打成节点配置包（`.node.json`），每项资源固定修订和 SHA-256。“配置”页签就是工作台编辑器（编辑节点自己的配方副本）；“输入 / 输出”列出端口；“资源”核对每个文件；“试运行”严格按线上方式 Prepare → Execute 并显示每个输出端口的值。底部显示配置摘要和是否可发布，“应用”保存配置包。
+
+本机数据位置：字库 `%LOCALAPPDATA%\DP.LabelInspection.V2\glyphs`，报告 `…\reports`，日志 `…\logs`。
+
+## 旧工作台用法
 
 1. 打开一张良品图。
 2. 建区：在图上拖动画框（新区域类型为“自动”，运行时自动判别），或点“自动分区→人工区”一次性生成后再调整。拖动移动、拖右下角缩放、方向键微调（Shift 调尺寸、Ctrl 步长 10）、Delete 删除、Ctrl+D 复制、Ctrl+滚轮缩放。

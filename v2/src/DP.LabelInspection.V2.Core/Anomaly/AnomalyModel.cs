@@ -57,12 +57,12 @@ public sealed class AnomalyModel
         }
     }
 
-    internal byte[] DecodeMean()
+    public byte[] DecodeMean()
     {
         return Decode(Mean);
     }
 
-    internal byte[] DecodeStdDev()
+    public byte[] DecodeStdDev()
     {
         return Decode(StdDev);
     }

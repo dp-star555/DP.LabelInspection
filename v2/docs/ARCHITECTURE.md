@@ -32,11 +32,26 @@ v2/
     Persistence/RecipeStore（配方/报告 JSON，原子写入）
   src/DP.LabelInspection.V2.Engines.ZXing     读码适配（ZXing.Net）
   src/DP.LabelInspection.V2.Engines.PaddleOcr 飞桨 PP-OCR ONNX 适配（Microsoft.ML.OnnxRuntime）
-  src/DP.LabelInspection.V2.Wpf              WPF 工作台（MVVM，无第三方 UI 库）
-  tests/DP.LabelInspection.V2.Tests          xUnit，合成标签端到端测试
+  src/DP.LabelInspection.V2.Node             net8.0  节点包：配置包（配方 + 资源修订/摘要）、端口定义、无界面运行时 Prepare/Execute
+  src/DP.LabelInspection.V2.Wpf.Controls     通用 WPF 控件（不引用 Core）：图像视窗、叠加层、区域编辑、热度图、判定徽章、
+                                             字符网格、样张列表、结果表、耗时条，及主题（Tokens / Theme）
+  src/DP.LabelInspection.V2.Wpf.Workbench    标签检测业务界面：检测编辑器（工作台与节点“配置”页签共用）、字库制作、
+                                             良品模型/标定/评级、节点配置页；引擎、对话框、目录由宿主经 IWorkbenchHost 注入
+  src/DP.LabelInspection.V2.Studio           新版独立软件：只做组装（StudioHost 提供 ZXing、PP-OCR、本机目录、Windows 对话框）
+  src/DP.LabelInspection.V2.Wpf              旧版 WPF 工作台（MVVM，无第三方 UI 库），保留对照
+  tests/DP.LabelInspection.V2.Tests          xUnit，合成标签端到端测试 + 工程依赖方向检查
 ```
 
-依赖方向只有一个：`Wpf → Engines.* → Core`。Core 只认识接口，换 OCR（例如换成 PP-OCRv5、换成其他厂商）或换读码库都不改 Core。
+依赖方向：
+
+```text
+Studio ──► Wpf.Workbench ──► Wpf.Controls（只认识 Tone / 矩形 / 文字，不认识检测业务）
+   │            ├──────────► Node ──► Core
+   │            └──────────► Core
+   └──► Engines.ZXing / Engines.PaddleOcr ──► Core
+```
+
+Core 只认识接口，换 OCR（例如换成 PP-OCRv5、换成其他厂商）或换读码库都不改 Core；Workbench 不引用任何具体引擎，嵌入流程软件时另写一个 `IWorkbenchHost` 即可复用全部页面。`ProjectLayeringTests` 检查这些引用关系，Core 与 Node 不得引用 WPF。
 
 ## 3. 检测流水线
 
