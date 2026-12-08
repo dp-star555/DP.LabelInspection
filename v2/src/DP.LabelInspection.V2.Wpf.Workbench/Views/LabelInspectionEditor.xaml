@@ -69,39 +69,59 @@
                 <RowDefinition Height="250" MinHeight="140" />
             </Grid.RowDefinitions>
 
-            <DockPanel Margin="0,0,0,8">
-                <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Command="{Binding RunCommand}" MinWidth="96" Height="32" ToolTip="F5">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center" /><TextBlock Text="检测  F5" /></StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Command="{Binding CancelCommand}" Content="取消" Margin="0,0,8,0"
-                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="模式" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Brush.TextSecondary}" />
-                <ctl:SegmentedControl ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding SelectedMode}" DisplayMemberPath="Label" IsEnabled="{Binding IsEditable}"
-                                      ToolTip="{Binding ModeHint}" Margin="0,0,16,0" />
-                <TextBlock Text="图层" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Brush.TextSecondary}" />
-                <ToggleButton Style="{StaticResource Chip}" Content="区域" IsChecked="{Binding ShowZones}" />
-                <ToggleButton Style="{StaticResource Chip}" Content="自动结果" IsChecked="{Binding ShowAuto}" />
-                <ToggleButton Style="{StaticResource Chip}" Content="缺陷" IsChecked="{Binding ShowDefects}" />
-                <ToggleButton Style="{StaticResource Chip}" Content="逐字" IsChecked="{Binding ShowChars}" ToolTip="文字区每个字的等级；低于 B 的字标出缺陷类型" />
-                <ToggleButton Style="{StaticResource Chip}" Content="纸面" IsChecked="{Binding ShowPaper}" />
-                <ToggleButton Style="{StaticResource Chip}" Content="成像" IsChecked="{Binding ShowImaging}" />
-                <TextBlock />
-            </DockPanel>
+            <!-- 顶部：步骤引导（独立软件）+ 检测按钮；第二行：分区模式与图层 -->
+            <StackPanel Margin="0,0,0,8">
+                <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Command="{Binding RunCommand}" MinWidth="104" Height="34" ToolTip="检测当前图像（F5）">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center" /><TextBlock Text="检测  F5" /></StackPanel>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Command="{Binding CancelCommand}" Content="取消  Esc" Margin="0,0,8,0" Height="34"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                    <ctl:StepBar ItemsSource="{Binding GuideSteps}" VerticalAlignment="Center"
+                                 Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock />
+                </DockPanel>
+                <WrapPanel>
+                    <TextBlock Text="分区" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Brush.TextSecondary}" />
+                    <ctl:SegmentedControl ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding SelectedMode}" DisplayMemberPath="Label" IsEnabled="{Binding IsEditable}"
+                                          ToolTip="{Binding ModeHint}" Margin="0,0,16,0" />
+                    <TextBlock Text="显示" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Brush.TextSecondary}" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="区域" IsChecked="{Binding ShowZones}" ToolTip="人工区域（可编辑）" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="自动结果" IsChecked="{Binding ShowAuto}" ToolTip="自动分区找到的对象" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="缺陷" IsChecked="{Binding ShowDefects}" ToolTip="缺陷标记（NG / 复核位置）" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="逐字" IsChecked="{Binding ShowChars}" ToolTip="文字区每个字的等级；低于 B 的字标出缺陷类型" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="纸面" IsChecked="{Binding ShowPaper}" ToolTip="识别到的标签纸面范围" />
+                    <ToggleButton Style="{StaticResource Chip}" Content="成像" IsChecked="{Binding ShowImaging}" ToolTip="反光、噪声、低对比等成像问题位置" />
+                </WrapPanel>
+            </StackPanel>
 
-            <ctl:ImageViewport Grid.Row="1" Source="{Binding Image}" Zoom="{Binding Zoom}" FitToken="{Binding FitToken}"
-                               Placeholder="打开图像（Ctrl+O），或把图像文件拖到这里">
-                <Grid>
-                    <ctl:OverlayLayer ItemsSource="{Binding PaperOverlays}" Visibility="{Binding ShowPaper, Converter={StaticResource BoolToVis}}" />
-                    <ctl:OverlayLayer ItemsSource="{Binding AutoOverlays}" Visibility="{Binding ShowAuto, Converter={StaticResource BoolToVis}}" />
-                    <ctl:RegionEditor ItemsSource="{Binding Zones}" SelectedRegion="{Binding SelectedZone}" IsEditable="{Binding IsEditable}"
-                                      CreateCommand="{Binding CreateZoneCommand}" DeleteCommand="{Binding DeleteZoneCommand}"
-                                      ImageWidth="{Binding ImageWidth}" ImageHeight="{Binding ImageHeight}"
-                                      Visibility="{Binding ShowZones, Converter={StaticResource BoolToVis}}" />
-                    <ctl:OverlayLayer ItemsSource="{Binding CharOverlays}" Visibility="{Binding ShowChars, Converter={StaticResource BoolToVis}}" />
-                    <ctl:OverlayLayer ItemsSource="{Binding DefectOverlays}" Visibility="{Binding ShowDefects, Converter={StaticResource BoolToVis}}" />
-                    <ctl:OverlayLayer ItemsSource="{Binding ImagingOverlays}" Visibility="{Binding ShowImaging, Converter={StaticResource BoolToVis}}" />
-                </Grid>
-            </ctl:ImageViewport>
+            <Grid Grid.Row="1">
+                <ctl:ImageViewport Source="{Binding Image}" Zoom="{Binding Zoom}" FitToken="{Binding FitToken}" Placeholder="">
+                    <Grid>
+                        <ctl:OverlayLayer ItemsSource="{Binding PaperOverlays}" Visibility="{Binding ShowPaper, Converter={StaticResource BoolToVis}}" />
+                        <ctl:OverlayLayer ItemsSource="{Binding AutoOverlays}" Visibility="{Binding ShowAuto, Converter={StaticResource BoolToVis}}" />
+                        <ctl:RegionEditor ItemsSource="{Binding Zones}" SelectedRegion="{Binding SelectedZone}" IsEditable="{Binding IsEditable}"
+                                          CreateCommand="{Binding CreateZoneCommand}" DeleteCommand="{Binding DeleteZoneCommand}"
+                                          ImageWidth="{Binding ImageWidth}" ImageHeight="{Binding ImageHeight}"
+                                          Visibility="{Binding ShowZones, Converter={StaticResource BoolToVis}}" />
+                        <ctl:OverlayLayer ItemsSource="{Binding CharOverlays}" Visibility="{Binding ShowChars, Converter={StaticResource BoolToVis}}" />
+                        <ctl:OverlayLayer ItemsSource="{Binding DefectOverlays}" Visibility="{Binding ShowDefects, Converter={StaticResource BoolToVis}}" />
+                        <ctl:OverlayLayer ItemsSource="{Binding ImagingOverlays}" Visibility="{Binding ShowImaging, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
+                </ctl:ImageViewport>
+                <!-- 空状态：还没有图像时告诉用户从哪开始 -->
+                <ctl:EmptyState Foreground="{StaticResource Brush.ViewportText}" Icon="&#xEB9F;" Title="从一张良品样张开始"
+                                Description="打开图像（Ctrl+O），或把图像文件直接拖到这里。之后点“自动分区”建区域，按 F5 检测。"
+                                Visibility="{Binding HasImage, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding OpenImageCommand}" MinWidth="110" Height="34">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8E5;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center" /><TextBlock Text="打开图像" /></StackPanel>
+                        </Button>
+                        <Button Command="{Binding OpenRecipeCommand}" Content="打开已有配方" Margin="8,0,0,0" Height="34"
+                                Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </ctl:EmptyState>
+            </Grid>
 
             <GridSplitter Grid.Row="2" Height="8" HorizontalAlignment="Stretch" Background="Transparent" ResizeDirection="Rows" />
 
@@ -126,7 +146,10 @@
                         <ctl:TimingBar DockPanel.Dock="Bottom" Segments="{Binding Timings}" TotalText="{Binding TimingTotal}" Margin="0,8,0,0" />
                         <ctl:SegmentedControl DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="0,0,0,8"
                                               ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" DisplayMemberPath="Label" />
-                        <ctl:ResultGrid ItemsSource="{Binding ResultsView}" SelectedItem="{Binding SelectedResult}">
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="2,0,0,6"
+                                   Text="还没有结果。按 F5 检测当前图像；单击一行在图上定位，双击打开该区域的设置。"
+                                   Visibility="{Binding HasReport, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                        <ctl:ResultGrid ItemsSource="{Binding ResultsView}" SelectedItem="{Binding SelectedResult}" MouseDoubleClick="OnResultDoubleClick">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="判定" Width="64">
                                     <DataGridTemplateColumn.CellTemplate>
