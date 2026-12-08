@@ -17,7 +17,7 @@ public sealed class BarcodeFixtureReader
     public IReadOnlyList<BarcodeObservation> Decode(PixelSnapshot frame, PixelRect bounds, CancellationToken token)
     {
         using var image = Bridge.ToVision(frame);
-        return new DP.Vision.Zxing.ZxingBarcodeDecoder()
+        return DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader()
             .Read(image, bounds, token)
             .Observations.Select(Bridge.ToLabel).ToArray();
     }

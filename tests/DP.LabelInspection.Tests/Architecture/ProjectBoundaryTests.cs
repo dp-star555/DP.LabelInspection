@@ -86,7 +86,8 @@ public sealed class ProjectBoundaryTests
         var assemblies = new[]
         {
             typeof(DP.Vision.PPOcr.Onnx.OnnxTextLineRecognizer).Assembly,
-            typeof(DP.Vision.Zxing.ZxingBarcodeDecoder).Assembly,
+            typeof(DP.Vision.Tools.BarcodeReaderSet).Assembly,
+            typeof(DP.Vision.OpenCv.OpenCvQrCodeReader).Assembly,
             typeof(DP.Vision.OpenCv.OpenCvGlyphComparer).Assembly,
         };
         foreach (var assembly in assemblies)

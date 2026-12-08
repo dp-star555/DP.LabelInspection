@@ -19,7 +19,7 @@ public sealed partial class BarcodeReadabilityTests
     public void UnreadableQrIsNgWithoutLinearFallback(double sharpness)
     {
         using var backend = new OpenCvInspectionBackend(
-            barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder(),
+            barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader(),
             qrQuality: new NeverPrint()
         );
         using var engine = new InspectionEngine(backend);
@@ -82,7 +82,7 @@ public sealed partial class BarcodeReadabilityTests
         );
         frame.Dispose();
         using var backend = new OpenCvInspectionBackend(
-            barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder()
+            barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader()
         );
         using var engine = new InspectionEngine(backend);
         var report = engine.Inspect(request);
@@ -131,7 +131,7 @@ public sealed partial class BarcodeReadabilityTests
             )
         );
         using var backend = new OpenCvInspectionBackend(
-            barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder()
+            barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader()
         );
         using var engine = new InspectionEngine(backend);
         var report = engine.Inspect(request);
@@ -181,7 +181,7 @@ public sealed partial class BarcodeReadabilityTests
     [TestMethod]
     public void NoConfiguredScopeCannotPass()
     {
-        using var backend = new OpenCvInspectionBackend(barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder());
+        using var backend = new OpenCvInspectionBackend(barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader());
         Assert.IsFalse(backend.Capabilities.HasFlag(EInspectionCapabilities.Discovery));
         using var engine = new InspectionEngine(backend);
         var report = engine.Inspect(
@@ -230,7 +230,7 @@ public sealed partial class BarcodeReadabilityTests
         }
 
         var frame = new PixelSnapshot(200, 200, EImagePixelFormat.Gray8, pixels);
-        using var backend = new OpenCvInspectionBackend(barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder());
+        using var backend = new OpenCvInspectionBackend(barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader());
         using var engine = new InspectionEngine(backend);
         var report = engine.Inspect(
             TestRequests.FromSnapshot(

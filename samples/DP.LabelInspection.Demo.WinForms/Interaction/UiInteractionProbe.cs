@@ -119,7 +119,7 @@ internal static class UiInteractionProbe
         using var control = new LabelInspectionControl();
         form.Controls.Add(control);
         using var backend = new DP.LabelInspection.Runtime.OpenCvInspectionBackend(
-            barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder()
+            barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader()
         );
         using var engine = new DP.LabelInspection.Core.InspectionEngine(backend);
         control.AttachEngine(engine);

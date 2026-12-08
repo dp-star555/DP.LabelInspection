@@ -11,6 +11,8 @@
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
         <PackageReference Include="MSTest.TestFramework" Version="4.1.0" />
         <PackageReference Include="MSTest.TestAdapter" Version="4.1.0" />
+        <!-- 只用来生成测试条码图像；产品读码走 Vision 引擎。 -->
+        <PackageReference Include="ZXing.Net" Version="0.16.11" />
     </ItemGroup>
     <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
         <Reference Include="System.IO.Compression" />

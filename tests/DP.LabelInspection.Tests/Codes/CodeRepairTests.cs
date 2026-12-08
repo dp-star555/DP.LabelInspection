@@ -69,7 +69,7 @@ public sealed class CodeRepairTests
         var region = new DP.Vision.RegionGeometry(
             Enumerable.Range(0, size).Select(y => new DP.Vision.RegionRun(y, 0, size))
         );
-        DP.Vision.Algorithms.IMaskedBarcodeReader reader = new DP.Vision.Zxing.ZxingBarcodeDecoder();
+        DP.Vision.Algorithms.IMaskedBarcodeReader reader = DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader();
         var result = reader.Read(source, new DP.Vision.Algorithms.PixelBounds(0, 0, size * 2, size), region);
         Assert.AreEqual(DP.Vision.Algorithms.EAlgorithmStatus.Completed, result.Status);
         Assert.AreEqual("MASK-LEFT-001", result.Observations.Single().Text);
@@ -86,7 +86,7 @@ public sealed class CodeRepairTests
             new DP.Vision.ImageInfo(32, 32, DP.Vision.EPixelLayout.Gray8),
             Enumerable.Repeat((byte)255, 32 * 32).ToArray()
         );
-        DP.Vision.Algorithms.IMaskedBarcodeReader reader = new DP.Vision.Zxing.ZxingBarcodeDecoder();
+        DP.Vision.Algorithms.IMaskedBarcodeReader reader = DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader();
         var bounds = new DP.Vision.Algorithms.PixelBounds(0, 0, 16, 16);
         Assert.ThrowsExactly<ArgumentException>(() =>
             reader.Read(
@@ -125,7 +125,7 @@ public sealed class CodeRepairTests
         var mask = new DP.Vision.RegionGeometry(
             Enumerable.Range(0, size).Select(y => new DP.Vision.RegionRun(y, 0, size))
         );
-        DP.Vision.Algorithms.IMaskedBarcodeReader reader = new DP.Vision.Zxing.ZxingBarcodeDecoder();
+        DP.Vision.Algorithms.IMaskedBarcodeReader reader = DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader();
         var result = reader.Read(image, new DP.Vision.Algorithms.PixelBounds(0, 0, width, size), mask);
 
         Assert.AreEqual(DP.Vision.Algorithms.EAlgorithmStatus.Completed, result.Status);
@@ -164,7 +164,7 @@ public sealed class CodeRepairTests
             // 留出1px白色静区，避免旋转往返的浮点尾差被严格边界校验当作越界。
             new DP.Vision.RectangleGeometry(new DP.Vision.PointD(size / 2d, size / 2d), size - 2, size - 2)
         );
-        DP.Vision.Algorithms.IMaskedBarcodeReader reader = new DP.Vision.Zxing.ZxingBarcodeDecoder();
+        DP.Vision.Algorithms.IMaskedBarcodeReader reader = DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader();
         var result = DP.Vision.Algorithms.LocatedBarcodeReading.ReadLocated(
             reader,
             frame,
@@ -197,7 +197,7 @@ public sealed class CodeRepairTests
             new DP.Vision.ImageInfo(size, size, DP.Vision.EPixelLayout.Gray8),
             pixels
         );
-        DP.Vision.Algorithms.IMaskedBarcodeReader reader = new DP.Vision.Zxing.ZxingBarcodeDecoder();
+        DP.Vision.Algorithms.IMaskedBarcodeReader reader = DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader();
         var search = new DP.Vision.Algorithms.PixelBounds(0, 0, size / 2, size);
         Assert.ThrowsExactly<ArgumentException>(() =>
             reader.Read(image, search, new DP.Vision.RegionGeometry(Array.Empty<DP.Vision.RegionRun>()))

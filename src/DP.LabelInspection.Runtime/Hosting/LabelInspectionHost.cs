@@ -100,7 +100,7 @@ public sealed class LabelInspectionHost : IDisposable
     public string? RecognitionModel { get; }
 
     /// <summary>
-    /// 创建一个拥有其后台的检测引擎：单字库与异常模型库来自<see cref = "Store"/>，读码使用ZXing，
+    /// 创建一个拥有其后台的检测引擎：单字库与异常模型库来自<see cref = "Store"/>，读码使用Vision的一维码 + QR读码器组合，
     /// 指定OCR模型时加载识别器（由后台拥有）。可多次调用，例如更换OCR模型；旧引擎由调用方释放。
     /// </summary>
     /// <param name = "recognitionModel">OCR模型路径；null时使用组装参数中的模型，仍为null则不加载OCR。</param>
@@ -140,7 +140,7 @@ public sealed class LabelInspectionHost : IDisposable
                     anomalyModels: anomalyModels,
                     anomalyDetectors: _anomalyDetectors,
                     anomalyImplementations: _implementations,
-                    barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder(),
+                    barcode: CreateBarcodeReader(),
                     recognizer: recognizer
                 );
             try
@@ -189,4 +189,11 @@ public sealed class LabelInspectionHost : IDisposable
         _disposed = true;
         _cnn?.Dispose();
     }
+
+    /// <summary>标签检测用的读码器：Vision 的一维码与 QR 读码器按顺序组合，读码器都无状态，可在多个引擎间共用。</summary>
+    /// <returns>支持掩码的多码制读码器。</returns>
+    public static DP.Vision.Algorithms.IMaskedBarcodeReader CreateBarcodeReader() =>
+        new DP.Vision.Tools.BarcodeReaderSet(
+            new DP.Vision.OpenCv.OpenCvLinearBarcodeReader(),
+            new DP.Vision.OpenCv.OpenCvQrCodeReader());
 }

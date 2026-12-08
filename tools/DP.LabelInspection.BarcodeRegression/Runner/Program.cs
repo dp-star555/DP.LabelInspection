@@ -44,7 +44,7 @@ internal static class Program
                 original.Regions.Where(r => r.Kind == ERegionKind.Barcode),
                 original.Options
             );
-            using var backend = new OpenCvInspectionBackend(barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder());
+            using var backend = new OpenCvInspectionBackend(barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader());
             using var engine = new InspectionEngine(backend);
             // 检测输入统一走Vision租约：解码得到的标签快照只在此转换一次，各ROI不再重复整帧复制。
             using var actualSource = AlgorithmContractAdapter.ToVision(frame);

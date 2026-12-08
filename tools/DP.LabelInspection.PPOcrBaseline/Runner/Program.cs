@@ -66,6 +66,7 @@ internal static class Program
             var codec = new OpenCvImageCodec();
             var rows = new List<string>();
             string modelSha256;
+            var processor = new DP.Vision.OpenCv.OpenCvTextDetectionProcessor();
             using (var task = new DP.Vision.PPOcr.Onnx.PPOcrDetectionTask(modelPath))
             {
                 modelSha256 = task.ModelIdentity;
@@ -79,9 +80,16 @@ internal static class Program
                     string name = Path.GetFileName(file);
                     var snapshot = codec.Decode(bytes);
                     using var source = Bridge.ToVision(snapshot);
-                    var input = PPOcrDetectionPreparer.Prepare(source, default);
-                    var evidence = task.Detect(input, default);
-                    var candidates = DbTextRegionCandidates.Extract(evidence, default);
+                    // 前后处理走 Vision 的 opencv.text-detect-process，这里只额外保留原始概率图用于冻结证据。
+                    var input = processor.Prepare(source, default);
+                    var evidence = task.Detect(
+                        new DP.Vision.PPOcr.Onnx.PPOcrDetectionInput(input.Width, input.Height, input.ImageWidth, input.ImageHeight, input.CopyValues()),
+                        default
+                    );
+                    var candidates = processor.Extract(
+                        new DP.Vision.Algorithms.TextProbabilityMap(evidence.Width, evidence.Height, evidence.ImageWidth, evidence.ImageHeight, evidence.CopyValues()),
+                        default
+                    );
                     rows.Add(
                         "    {"
                             + "\"name\": \""
