@@ -12,7 +12,8 @@ dist/
 *.engine
 *.weights
 *.model-sha256
-models/
+models/*
+!models/README.txt
 samples/production/
 samples/private/
 reports/

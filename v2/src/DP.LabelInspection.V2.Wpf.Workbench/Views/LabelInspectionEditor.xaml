@@ -72,6 +72,7 @@
                 <ToggleButton Style="{StaticResource Chip}" Content="区域" IsChecked="{Binding ShowZones}" />
                 <ToggleButton Style="{StaticResource Chip}" Content="自动结果" IsChecked="{Binding ShowAuto}" />
                 <ToggleButton Style="{StaticResource Chip}" Content="缺陷" IsChecked="{Binding ShowDefects}" />
+                <ToggleButton Style="{StaticResource Chip}" Content="逐字" IsChecked="{Binding ShowChars}" ToolTip="文字区每个字的等级；低于 B 的字标出缺陷类型" />
                 <ToggleButton Style="{StaticResource Chip}" Content="纸面" IsChecked="{Binding ShowPaper}" />
                 <ToggleButton Style="{StaticResource Chip}" Content="成像" IsChecked="{Binding ShowImaging}" />
                 <TextBlock />
@@ -86,6 +87,7 @@
                                       CreateCommand="{Binding CreateZoneCommand}" DeleteCommand="{Binding DeleteZoneCommand}"
                                       ImageWidth="{Binding ImageWidth}" ImageHeight="{Binding ImageHeight}"
                                       Visibility="{Binding ShowZones, Converter={StaticResource BoolToVis}}" />
+                    <ctl:OverlayLayer ItemsSource="{Binding CharOverlays}" Visibility="{Binding ShowChars, Converter={StaticResource BoolToVis}}" />
                     <ctl:OverlayLayer ItemsSource="{Binding DefectOverlays}" Visibility="{Binding ShowDefects, Converter={StaticResource BoolToVis}}" />
                     <ctl:OverlayLayer ItemsSource="{Binding ImagingOverlays}" Visibility="{Binding ShowImaging, Converter={StaticResource BoolToVis}}" />
                 </Grid>
@@ -230,6 +232,12 @@
                                                 <TextBox Text="{Binding ExpectedCount}" Width="60" HorizontalAlignment="Left" />
                                             </DockPanel>
                                             <CheckBox Content="检查静区" IsChecked="{Binding CheckQuietZone}" />
+                                            <DockPanel Margin="0,6,0,2" ToolTip="一维码宽度 / 条高，与拍摄距离无关。设置后检查横向压缩或拉伸（走纸打滑、步进不准、打印分辨率设置错）；留空不检查">
+                                                <TextBlock Text="标准宽高比" Style="{StaticResource FieldLabel}" Width="64" />
+                                                <Button DockPanel.Dock="Right" Content="用本次结果" Command="{Binding DataContext.UseAspectAsReferenceCommand, ElementName=Root}" Margin="6,0,0,0"
+                                                        ToolTip="在良品上检测一次后点这里，把测得的宽高比设为标准值" />
+                                                <TextBox Text="{Binding ReferenceAspectText, UpdateSourceTrigger=LostFocus}" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="文字" Style="{StaticResource Section}" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}">
@@ -291,6 +299,25 @@
                                             <TextBlock Style="{StaticResource Caption}" Text="检测后显示。"
                                                        Visibility="{Binding DataContext.SelectedMetrics.Count, ElementName=Root, Converter={StaticResource EmptyToCollapsed}, ConverterParameter=Invert}" />
                                         </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="逐字结果" Style="{StaticResource Section}"
+                                              Visibility="{Binding DataContext.SelectedCharacters.Count, ElementName=Root, Converter={StaticResource EmptyToCollapsed}}">
+                                        <DataGrid ItemsSource="{Binding DataContext.SelectedCharacters, ElementName=Root}" AutoGenerateColumns="False" IsReadOnly="True"
+                                                  HeadersVisibility="Column" MaxHeight="260" CanUserAddRows="False">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="32" />
+                                                <DataGridTextColumn Header="字" Binding="{Binding Char}" Width="40" />
+                                                <DataGridTemplateColumn Header="等级" Width="44">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <ctl:Pill Tone="{Binding Tone}" Content="{Binding Grade}" />
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="缺陷" Binding="{Binding Defect}" Width="70" />
+                                                <DataGridTextColumn Header="说明" Binding="{Binding Detail}" Width="*" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
                                     </GroupBox>
                                 </StackPanel>
                             </StackPanel>
@@ -434,6 +461,27 @@
                                     <TextBlock Text="{Binding LabelModelText, StringFormat=整标良品模型：{0}}" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding CalibrationText, StringFormat=反射率：{0}}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                     <Button Content="良品模型 · 标定 · 评级…" Command="{Binding NavigateCommand}" CommandParameter="training" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="质量趋势预警" Style="{StaticResource Section}">
+                                <StackPanel>
+                                    <CheckBox Content="记录趋势，打印质量下滑时提前预警" IsChecked="{Binding TrendEnabled}" />
+                                    <DockPanel Margin="0,4,0,2">
+                                        <TextBlock Text="基线张数" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding TrendBaselineCount}" Width="60" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock Text="最近张数" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding TrendWindow}" Width="60" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock Text="下降报警(级)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding TrendDropGrades}" Width="60" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding TrendStatus}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <Button Content="重置基线…" Command="{Binding ResetTrendCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Text="开机或重置后的前 N 张作为基线；最近 N 张的平均比基线下降、接近下限或宽高比漂移时，在结果表“趋势”里提示（不改变本张判定）。成像有问题的图不计入。" />
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="复核队列" Style="{StaticResource Section}" Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}">

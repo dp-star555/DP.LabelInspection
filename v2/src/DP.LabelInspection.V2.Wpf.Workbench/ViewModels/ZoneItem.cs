@@ -260,6 +260,18 @@ public sealed class ZoneItem : ObservableObject, IEditableRegion
         set { Update(() => Model.Options.CheckQuietZone = value); }
     }
 
+    /// <summary>一维码标准宽高比（空 = 不检查横向压缩）。</summary>
+    public string ReferenceAspectText
+    {
+        get { return Model.Options.BarcodeReferenceAspect is double a ? a.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : ""; }
+        set
+        {
+            double? v = double.TryParse((value ?? "").Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && d > 0 ? d : null;
+            Update(() => Model.Options.BarcodeReferenceAspect = v);
+            Raise(nameof(ReferenceAspectText));
+        }
+    }
+
     public int MaxSpotArea
     {
         get { return Model.Options.MaxSpotArea; }

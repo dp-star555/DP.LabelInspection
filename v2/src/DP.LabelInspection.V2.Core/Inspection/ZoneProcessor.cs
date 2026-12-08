@@ -227,11 +227,14 @@ internal sealed class ZoneProcessor
         List<LineLayout> layout = CharacterAligner.Build(image, lines, texts, library);
         int total = texts.Sum(t => GlyphSegmenter.TextElements(t).Count);
         IReadOnlyList<double>? conf = charConf != null && charConf.Count == total && !fromExpected ? charConf : null;
-        EVerdict structure = fromExpected ? _policy.CharacterStructure : EVerdict.Review;
-        int defects = analyzer.ApplyLayout(layout, result.Characters, conf, structure, result.Findings);
+        EVerdict structure = fromExpected ? _policy.CharacterStructure : _policy.CharacterStructureFromOcr;
+        EVerdict extra = fromExpected ? EVerdict.Review : (EVerdict)Math.Min((int)EVerdict.Review, (int)_policy.CharacterStructureFromOcr);
+        int defects = analyzer.ApplyLayout(layout, result.Characters, conf, structure, result.Findings, extra);
+        // 按识别结果配对时只作参考（识别可能读错、成像差也会让笔画断开），不拉低区域等级。
         result.Quality!.AddAndRecompute(new QualityMetric("char_structure", "粘连/断笔/漏印", defects, defects == 0 ? 4 : 0, "处")
         {
-            Note = fromExpected ? "按固定期望值配对" : "按识别结果配对",
+            Informational = !fromExpected,
+            Note = fromExpected ? "按固定期望值配对" : "按识别结果配对，仅供参考",
         });
 
         if (library != null)

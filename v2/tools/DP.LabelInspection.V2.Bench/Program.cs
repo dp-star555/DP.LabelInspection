@@ -133,7 +133,17 @@ internal static class Program
         var recipe = new InspectionRecipe { Name = c.Name, ImageWidth = scene.Width, ImageHeight = scene.Height, ZoningMode = EZoningMode.Auto };
         var sw = Stopwatch.StartNew();
         InspectionReport rep = await inspector.InspectAsync(new InspectionRequest(scene, recipe));
-        return (rep, sw.Elapsed.TotalMilliseconds);
+        double ms = sw.Elapsed.TotalMilliseconds;
+        if (Environment.GetEnvironmentVariable("BENCH_VERBOSE") != null)
+        {
+            // 调试：列出每条非通过发现的说明（BENCH_VERBOSE=1）。
+            foreach (Finding f in AllFindings(rep).Where(f => f.Verdict != EVerdict.Pass))
+            {
+                Console.Error.WriteLine($"[{c.Name} {(defects ? "NG" : "OK")}] {f}");
+            }
+        }
+
+        return (rep, ms);
     }
 
     /// <summary>标签（放大 2 倍 + 轻微光学模糊）贴在暗色纹理背景上，再施加工况。</summary>

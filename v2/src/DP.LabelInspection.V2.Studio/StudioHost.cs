@@ -33,6 +33,7 @@ public sealed class StudioHost : IWorkbenchHost, IDialogService, INodeEngineFact
         Glyphs = new GlyphLibraryStore(Path.Combine(App.DataDirectory, "glyphs"));
         ReportDirectory = Path.Combine(App.DataDirectory, "reports");
         ReviewDirectory = Path.Combine(App.DataDirectory, "review");
+        TrendDirectory = Path.Combine(App.DataDirectory, "trends");
         (string? rec, string? det, string? dict) = PaddleOcrModelLocator.Locate();
         _paths = new OcrModelPaths(rec ?? "", dict ?? "", det ?? "");
     }
@@ -47,6 +48,8 @@ public sealed class StudioHost : IWorkbenchHost, IDialogService, INodeEngineFact
     public string ReportDirectory { get; }
 
     public string ReviewDirectory { get; }
+
+    public string? TrendDirectory { get; }
 
     public OcrModelPaths ModelPaths
     {

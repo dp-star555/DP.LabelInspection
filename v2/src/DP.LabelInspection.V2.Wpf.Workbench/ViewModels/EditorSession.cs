@@ -23,6 +23,7 @@ using DP.LabelInspection.V2.Wpf.Workbench.Hosting;
 using DP.LabelInspection.V2.Wpf.Workbench.Imaging;
 using DP.LabelInspection.V2.Zones;
 using DP.LabelInspection.V2.Zoning;
+using DP.LabelInspection.V2.Trends;
 
 namespace DP.LabelInspection.V2.Wpf.Workbench.ViewModels;
 
@@ -87,6 +88,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
             new(EResultGroup.Review, "复核"),
             new(EResultGroup.Imaging, "成像"),
             new(EResultGroup.Error, "错误"),
+            new(EResultGroup.Trend, "趋势"),
             new(EResultGroup.Ok, "OK"),
         };
         _selectedFilter = Filters[0];
@@ -139,6 +141,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         _dictPath = host.ModelPaths.Dictionary;
         _detPath = host.ModelPaths.Detector;
         InitializeExtensions();
+        InitializeQuality();
     }
 
     // ---------------- 事件（供其他页面联动） ----------------
@@ -1161,6 +1164,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         try
         {
             InspectionReport report = await Inspector.InspectAsync(new InspectionRequest(_gray, snapshot, job) { Color = _color, AlreadyRectified = _rectified }, _cts.Token);
+            ObserveTrend(report, snapshot);
             ShowReport(report);
             TrySaveReport(report);
             CaptureForReview(report, _rawGray ?? _gray, _rawColor, _imagePath, "工作台");
@@ -1256,6 +1260,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         IsBusy = true;
         _cts = new CancellationTokenSource();
         var counts = new Dictionary<EVerdict, int>();
+        int newAlerts = 0;
         LabelInspector inspector = Inspector;
         string outDir = Path.Combine(folder, "reports-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         static Task<(GrayImage, ColorImage?)> LoadAsync(string file)
@@ -1283,6 +1288,8 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                     (GrayImage gray, ColorImage? color) = await current;
                     JobData? job = UseQueue ? TakeJobData() : null;
                     report = await inspector.InspectAsync(new InspectionRequest(gray, snapshot, job) { Color = color }, _cts.Token);
+                    ObserveTrend(report, snapshot);
+                    newAlerts += report.TrendAlerts.Count(a => a.IsNew);
                     CaptureForReview(report, gray, color, files[i], "批量");
                 }
                 catch (OperationCanceledException)
@@ -1303,7 +1310,9 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
             }
 
             await Task.WhenAll(saves);
-            Status = $"批量完成 {files.Length} 张：" + string.Join("  ", counts.OrderBy(k => k.Key).Select(k => VerdictPresentation.ToText(k.Key) + " " + k.Value)) + $"  报告：{outDir}";
+            Status = $"批量完成 {files.Length} 张：" + string.Join("  ", counts.OrderBy(k => k.Key).Select(k => VerdictPresentation.ToText(k.Key) + " " + k.Value))
+                + (newAlerts > 0 ? $"  趋势预警 {newAlerts} 次" : "") + $"  报告：{outDir}";
+            RaiseTrendStatus();
         }
         catch (OperationCanceledException)
         {
@@ -1325,7 +1334,9 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         DefectOverlays.ReplaceAll(Array.Empty<OverlayItem>());
         PaperOverlays.ReplaceAll(Array.Empty<OverlayItem>());
         ImagingOverlays.ReplaceAll(Array.Empty<OverlayItem>());
+        CharOverlays.ReplaceAll(Array.Empty<OverlayItem>());
         SelectedMetrics.ReplaceAll(Array.Empty<MetricItem>());
+        SelectedCharacters.ReplaceAll(Array.Empty<CharacterRow>());
         Timings.ReplaceAll(Array.Empty<TimingSegment>());
         TimingTotal = "";
         foreach (ZoneItem z in Zones)
@@ -1423,6 +1434,22 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
             }
         }
 
+        foreach (TrendAlert a in report.TrendAlerts)
+        {
+            rows.Add(new ResultRow
+            {
+                Category = "趋势",
+                Name = a.ZoneName,
+                Kind = a.MetricName,
+                Verdict = EVerdict.Pass,
+                IsTrend = true,
+                Message = (a.IsNew ? "【新】" : "") + a,
+                ZoneId = string.IsNullOrEmpty(a.ZoneId) ? null : a.ZoneId,
+            });
+        }
+
+        CharOverlays.ReplaceAll(CharacterMarkers(report));
+
         var paper = new List<OverlayItem>();
         if (report.LabelRegion is ImageRect lr)
         {
@@ -1430,7 +1457,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         }
 
         // NG 在前，OK 在后，便于一眼看到问题。
-        rows = rows.OrderByDescending(r => r.Verdict).ThenBy(r => r.IsImaging).ToList();
+        rows = rows.OrderByDescending(r => r.Verdict).ThenByDescending(r => r.IsTrend).ThenBy(r => r.IsImaging).ToList();
         Results.ReplaceAll(rows);
         AutoOverlays.ReplaceAll(auto);
         DefectOverlays.ReplaceAll(defects);
@@ -1453,6 +1480,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                 EResultGroup.Review => "复核",
                 EResultGroup.Imaging => "成像",
                 EResultGroup.Error => "错误",
+                EResultGroup.Trend => "趋势",
                 _ => "OK",
             };
             int n = f.Value == null ? Results.Count : Results.Count(r => r.Group == f.Value);
@@ -1482,6 +1510,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
     private void ShowMetricsFor(string? zoneId)
     {
         ZoneResult? zr = _report?.Zones.FirstOrDefault(z => z.ZoneId == zoneId);
+        ShowCharactersFor(zr);
         if (zr?.Quality == null)
         {
             SelectedMetrics.ReplaceAll(Array.Empty<MetricItem>());

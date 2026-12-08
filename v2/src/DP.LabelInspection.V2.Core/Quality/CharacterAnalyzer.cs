@@ -25,7 +25,7 @@ public sealed class CharacterAnalyzer
     /// <c>confidences</c> 与全部字符身份一一对应（数量不符时传 null）；<c>structureVerdict</c> 是粘连/断笔/漏印的判定
     /// （身份来自固定期望值时按策略，来自识别结果时为复核）。
     /// </summary>
-    public int ApplyLayout(IReadOnlyList<LineLayout> layout, List<CharacterResult> chars, IReadOnlyList<double>? confidences, EVerdict structureVerdict, List<Finding> findings)
+    public int ApplyLayout(IReadOnlyList<LineLayout> layout, List<CharacterResult> chars, IReadOnlyList<double>? confidences, EVerdict structureVerdict, List<Finding> findings, EVerdict extraVerdict = EVerdict.Review)
     {
         var byRect = new Dictionary<(int Line, ImageRect Rect), CharacterResult>();
         foreach (CharacterResult c in chars)
@@ -71,7 +71,7 @@ public sealed class CharacterAnalyzer
                         break;
                     case EAlignOp.Extra:
                         target.Structure = ECharDefect.Extra;
-                        findings.Add(new Finding("text_extra_mark", EVerdict.Review, $"{where}有一个不属于任何字的墨块（多印/污点）", u.Rect));
+                        findings.Add(new Finding("text_extra_mark", extraVerdict, $"{where}有一个不属于任何字的墨块（多印/污点）", u.Rect));
                         break;
                 }
             }
