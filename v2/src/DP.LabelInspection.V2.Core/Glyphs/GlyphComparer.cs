@@ -82,7 +82,7 @@ public sealed class GlyphComparer
     }
 
     /// <summary>差异比 = 容差带外（缺墨+多墨）像素 / 参考墨迹像素。</summary>
-    internal static double Difference(GrayImage actual, GrayImage reference, out ImageRect worstBlob)
+    public static double Difference(GrayImage actual, GrayImage reference, out ImageRect worstBlob)
     {
         worstBlob = default;
         GrayImage scaled = actual.Width == reference.Width && actual.Height == reference.Height ? actual : actual.Resize(reference.Width, reference.Height);

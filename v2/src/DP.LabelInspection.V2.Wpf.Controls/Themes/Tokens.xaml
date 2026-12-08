@@ -1,0 +1,29 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="clr-namespace:DP.LabelInspection.V2.Wpf.Controls">
+    <!-- 颜色令牌：与效果图一致。业务色调用 Tone，不直接写颜色。 -->
+    <SolidColorBrush x:Key="Brush.AppBackground" Color="#F4F5F7" />
+    <SolidColorBrush x:Key="Brush.Panel" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Brush.PanelAlt" Color="#FAFBFC" />
+    <SolidColorBrush x:Key="Brush.Border" Color="#E2E5EA" />
+    <SolidColorBrush x:Key="Brush.BorderStrong" Color="#D0D5DD" />
+    <SolidColorBrush x:Key="Brush.Divider" Color="#EEF0F3" />
+    <SolidColorBrush x:Key="Brush.Text" Color="#1F2328" />
+    <SolidColorBrush x:Key="Brush.TextSecondary" Color="#57606A" />
+    <SolidColorBrush x:Key="Brush.TextMuted" Color="#8C95A1" />
+    <SolidColorBrush x:Key="Brush.Accent" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="Brush.AccentHover" Color="#1E40AF" />
+    <SolidColorBrush x:Key="Brush.AccentSoft" Color="#EEF3FD" />
+    <SolidColorBrush x:Key="Brush.Viewport" Color="#1E2126" />
+    <SolidColorBrush x:Key="Brush.ViewportText" Color="#C9CED6" />
+    <SolidColorBrush x:Key="Brush.Hover" Color="#F1F3F5" />
+    <SolidColorBrush x:Key="Brush.Header" Color="#24292F" />
+
+    <FontFamily x:Key="Font.UI">Inter, Microsoft YaHei UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas</FontFamily>
+
+    <ctl:ToneToBrushConverter x:Key="ToneBrush" />
+    <ctl:ScaleConverter x:Key="Scale" />
+    <ctl:BoolToVisibilityConverter x:Key="BoolToVis" />
+    <ctl:EmptyToCollapsedConverter x:Key="EmptyToCollapsed" />
+</ResourceDictionary>

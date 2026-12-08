@@ -1,0 +1,39 @@
+using System.Collections.Generic;
+
+namespace DP.LabelInspection.V2.Node;
+
+public enum EPortDirection
+{
+    Input,
+    Output,
+}
+
+/// <summary>端口说明（供流程设计器和配置页显示）。</summary>
+public sealed record NodePort(string Key, string Name, EPortDirection Direction, string TypeName, string Description);
+
+/// <summary>标签检测节点的输入输出契约。节点只有一个“成功”出口，下游按“判定”输出分支。</summary>
+public static class NodePorts
+{
+    public const string Image = "image";
+    public const string JobData = "job_data";
+    public const string CycleId = "cycle_id";
+    public const string Verdict = "verdict";
+    public const string ChecksComplete = "checks_complete";
+    public const string ImagingProblems = "imaging_problems";
+    public const string Readings = "readings";
+    public const string Report = "report";
+    public const string ConfigDigest = "config_digest";
+
+    public static IReadOnlyList<NodePort> All { get; } = new[]
+    {
+        new NodePort(Image, "待检图像", EPortDirection.Input, "GrayImage（Gray8；宿主负责从 BGR/stride 转换）", "只能绑定上游图像，不作为常量保存在配置里"),
+        new NodePort(JobData, "下发数据", EPortDirection.Input, "JobData?", "MES/上位机下发的字段；按字段名自动配对区域，过期视为缺失"),
+        new NodePort(CycleId, "采集周期", EPortDirection.Input, "string?", "流程周期 ID，写入报告便于追溯"),
+        new NodePort(Verdict, "判定", EPortDirection.Output, "EVerdict（OK/NG/复核/错误）", "产品结论；下游条件节点按它分支"),
+        new NodePort(ChecksComplete, "检查完整", EPortDirection.Output, "bool + 未完成项", "所有要求的识别/评级都实际执行了；false 不等于发现缺陷"),
+        new NodePort(ImagingProblems, "成像问题", EPortDirection.Output, "string[]", "image_noisy / image_glare / image_poor 等，提示调相机与光源"),
+        new NodePort(Readings, "读数", EPortDirection.Output, "Dictionary<区域, string[]>", "一个区域可以有多个码，不只取第一个"),
+        new NodePort(Report, "完整报告", EPortDirection.Output, "InspectionReport", "区域、发现、绑定、阶段耗时、旋正/纠偏角度"),
+        new NodePort(ConfigDigest, "配置摘要", EPortDirection.Output, "string", "本次实际使用的配置包 SHA-256"),
+    };
+}

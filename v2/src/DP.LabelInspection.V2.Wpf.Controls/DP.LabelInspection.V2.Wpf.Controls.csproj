@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DP.LabelInspection.V2.Wpf.Controls</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>通用 WPF 控件与 MVVM 基础设施：图像视窗、叠加层、区域编辑、热力层、判定徽章、指标条、耗时条、瓦片网格、样本列表。只认“色调 / 矩形 / 文字”，不引用检测内核，可用于其他视觉项目。</Description>
+  </PropertyGroup>
+</Project>

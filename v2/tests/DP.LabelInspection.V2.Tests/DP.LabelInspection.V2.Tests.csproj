@@ -13,5 +13,6 @@
     <ProjectReference Include="../../src/DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
     <ProjectReference Include="../../src/DP.LabelInspection.V2.Engines.ZXing/DP.LabelInspection.V2.Engines.ZXing.csproj" />
     <ProjectReference Include="../../src/DP.LabelInspection.V2.Engines.PaddleOcr/DP.LabelInspection.V2.Engines.PaddleOcr.csproj" />
+    <ProjectReference Include="../../src/DP.LabelInspection.V2.Node/DP.LabelInspection.V2.Node.csproj" />
   </ItemGroup>
 </Project>

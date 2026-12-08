@@ -136,7 +136,8 @@ public sealed class GlyphLibraryStore : IGlyphLibraryProvider
         return lib;
     }
 
-    private string PathOf(string id, int revision)
+    /// <summary>某一修订的文件路径（文件可能不存在）。节点配置包按该文件计算内容摘要。</summary>
+    public string PathOf(string id, int revision)
     {
         return Path.Combine(Directory, $"{id}.r{revision}.json");
     }
