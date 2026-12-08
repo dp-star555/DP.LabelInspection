@@ -34,6 +34,7 @@ public sealed class LabelInspectionNode : IDisposable
     private InspectionRecipe? _recipe;
     private string _digest = "";
     private ReviewCaptureSettings? _review;
+    private Trends.QualityTrendMonitor? _trend;
     private bool _disposed;
 
     public LabelInspectionNode(INodeEngineFactory engines, IResourceResolver resolver)
@@ -107,6 +108,8 @@ public sealed class LabelInspectionNode : IDisposable
         _recipe = RecipeStore.Deserialize(RecipeStore.Serialize(config.Recipe));
         _digest = config.ComputeDigest();
         _review = config.ReviewCapture;
+        _trend?.Flush();
+        _trend = new Trends.QualityTrendMonitor(config.TrendDirectory);
         return status;
     }
 
@@ -122,6 +125,16 @@ public sealed class LabelInspectionNode : IDisposable
         if (inputs.CycleId != null && report.JobId == null)
         {
             report.JobId = inputs.CycleId;
+        }
+
+        try
+        {
+            _trend?.Observe(report, _recipe);
+        }
+        catch (Exception ex)
+        {
+            // 趋势只是提醒，出任何问题都不能影响本张判定。
+            LastTrendError = ex.Message;
         }
 
         CaptureForReview(inputs, report);
@@ -151,6 +164,18 @@ public sealed class LabelInspectionNode : IDisposable
         }
     }
 
+    /// <summary>最近一次趋势记录失败的原因。</summary>
+    public string? LastTrendError { get; private set; }
+
+    /// <summary>重新建立当前配方的质量趋势基线（换打印机、换色带型号后）。</summary>
+    public void ResetTrend()
+    {
+        if (_trend != null && _recipe != null)
+        {
+            _trend.Reset(_recipe.Name);
+        }
+    }
+
     /// <summary>最近一次复核项写入失败的原因（成功为 null）。</summary>
     public string? LastCaptureError { get; private set; }
 
@@ -162,6 +187,7 @@ public sealed class LabelInspectionNode : IDisposable
         }
 
         _disposed = true;
+        _trend?.Flush();
         ReleaseEngines();
     }
 

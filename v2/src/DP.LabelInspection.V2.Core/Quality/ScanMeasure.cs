@@ -19,6 +19,12 @@ internal sealed class ScanMeasure
 
     public double X { get; set; }
 
+    /// <summary>首条左边缘到末条右边缘的宽度（像素，扫描方向）。</summary>
+    public double SymbolWidth { get; set; }
+
+    /// <summary>最窄的条/空宽度（像素）。</summary>
+    public double NarrowestElement { get; set; }
+
     public double Growth { get; set; }
 
     public double QuietZoneModules { get; set; }

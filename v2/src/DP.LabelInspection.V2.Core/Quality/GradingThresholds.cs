@@ -25,6 +25,9 @@ public sealed class GradingProfile
     /// </summary>
     public double MinModulePixels { get; set; } = 5;
 
+    /// <summary>一维码宽高比相对标准值的偏差（横向压缩/拉伸，自研）。</summary>
+    public GradeThresholds BarcodeWidthDeviation { get; set; } = new(0.03, 0.05, 0.08, 0.12, false);
+
     // ---- ISO 15415 二维码 ----
     public GradeThresholds MatrixModulation { get; set; } = new(0.50, 0.40, 0.30, 0.20, true);
     public GradeThresholds AxialNonUniformity { get; set; } = new(0.06, 0.08, 0.10, 0.12, false);

@@ -34,6 +34,7 @@ public static class GradingCatalog
         new GradingEntry("一维码", "调制比 MOD", "modulation", Linear, g => g.LinearModulation, (g, v) => g.LinearModulation = v),
         new GradingEntry("一维码", "缺陷度 Defects", "defects", Linear, g => g.LinearDefects, (g, v) => g.LinearDefects = v),
         new GradingEntry("一维码", "可译码度 Decodability", "decodability", Linear, g => g.LinearDecodability, (g, v) => g.LinearDecodability = v),
+        new GradingEntry("一维码", "横向尺寸偏差（压缩/拉伸）", "width_deviation", Linear, g => g.BarcodeWidthDeviation, (g, v) => g.BarcodeWidthDeviation = v),
         new GradingEntry("二维码", "调制比 MOD", "modulation", Matrix, g => g.MatrixModulation, (g, v) => g.MatrixModulation = v),
         new GradingEntry("二维码", "轴向不均匀 AN", "axial_nonuniformity", Matrix, g => g.AxialNonUniformity, (g, v) => g.AxialNonUniformity = v),
         new GradingEntry("二维码", "网格不均匀 GN", "grid_nonuniformity", Matrix, g => g.GridNonUniformity, (g, v) => g.GridNonUniformity = v),

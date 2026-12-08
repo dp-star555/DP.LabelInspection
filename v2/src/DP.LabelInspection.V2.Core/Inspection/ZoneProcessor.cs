@@ -325,12 +325,52 @@ internal sealed class ZoneProcessor
             ct.ThrowIfCancellationRequested();
             if (kind == EZoneKind.Barcode1D)
             {
-                result.Quality = new LinearBarcodeGrader(_grading).Grade(image, rect, decoded, primary?.Symbology ?? wanted, zone.Options.CheckQuietZone, result.Findings);
+                result.Quality = new LinearBarcodeGrader(_grading) { ReferenceAspect = zone.Options.BarcodeReferenceAspect }
+                    .Grade(image, rect, decoded, primary?.Symbology ?? wanted, zone.Options.CheckQuietZone, result.Findings);
+                if (!decoded)
+                {
+                    ExplainUnreadableBarcode(result);
+                }
             }
             else
             {
                 result.Quality = new MatrixCodeGrader(_grading) { LayoutObstacles = neighbors }.Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
             }
+        }
+    }
+
+    /// <summary>读不出的一维码：按条码的几何测量补充可能原因（横向压缩、最窄条空过窄、条空比例失真）。</summary>
+    private static void ExplainUnreadableBarcode(ZoneResult result)
+    {
+        Finding? unreadable = result.Findings.FirstOrDefault(f => f.Code == "code_unreadable");
+        QualityResult? q = result.Quality;
+        if (unreadable == null || q == null)
+        {
+            return;
+        }
+
+        var causes = new List<string>();
+        QualityMetric? width = q.Metrics.FirstOrDefault(m => m.Key == "width_deviation");
+        if (width != null && width.Grade < 2.5)
+        {
+            causes.Add(width.Note ?? "横向尺寸偏差大");
+        }
+
+        QualityMetric? narrow = q.Metrics.FirstOrDefault(m => m.Key == "narrow_element");
+        if (narrow != null && narrow.Value < 1.5)
+        {
+            causes.Add($"最窄条/空只有 {narrow.Value:F1}px（条码密度太高或被压缩，窄空已被填没）");
+        }
+
+        QualityMetric? growth = q.Metrics.FirstOrDefault(m => m.Key == "print_growth");
+        if (growth != null && Math.Abs(growth.Value) > 0.35)
+        {
+            causes.Add(growth.Value > 0 ? $"条普遍变宽 {growth.Value:F2}X（洇墨/加热过高，窄空被挤小）" : $"条普遍变窄 {-growth.Value:F2}X（墨淡/加热不足）");
+        }
+
+        if (causes.Count > 0)
+        {
+            unreadable.Message += "；可能原因：" + string.Join("；", causes);
         }
     }
 
