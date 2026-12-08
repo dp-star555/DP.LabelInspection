@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DP.LabelInspection.V2.Studio</RootNamespace>
+    <AssemblyName>DP.LabelInspection.V2.Studio</AssemblyName>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Description>标签检测 Studio：新版界面的独立软件（工作台、字库制作、良品模型/标定/评级、节点配置）。只负责组装：引擎、对话框、本机目录由 StudioHost 提供，界面全部来自 Wpf.Workbench。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Node/DP.LabelInspection.V2.Node.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Wpf.Controls/DP.LabelInspection.V2.Wpf.Controls.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Wpf.Workbench/DP.LabelInspection.V2.Wpf.Workbench.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Engines.ZXing/DP.LabelInspection.V2.Engines.ZXing.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Engines.PaddleOcr/DP.LabelInspection.V2.Engines.PaddleOcr.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="models/README.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,731 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Imaging;
+using DP.LabelInspection.V2.Results;
+
+namespace DP.LabelInspection.V2.Quality;
+
+/// <summary>
+/// 一维码打印质量评分（ISO/IEC 15416 扫描反射率曲线法的近似实现）。
+/// 在条高 10%–90% 之间取 N 条扫描线，每条计算 Rmin/Rmax、符号反差 SC、最小边缘反差 ECmin、调制比 MOD、
+/// 缺陷度 Defects、可译码度近似、静区；扫描线等级取各参数最差值，综合等级为各扫描线等级平均。
+/// 反射率直接取灰度/255，未做标准反射率标定——绝对值依赖光源与曝光，适合同一工位内的相对比较和趋势管控。
+/// </summary>
+public sealed class LinearBarcodeGrader
+{
+    private readonly GradingProfile _p;
+
+    public LinearBarcodeGrader(GradingProfile? profile = null)
+    {
+        _p = profile ?? GradingProfile.Default;
+    }
+
+    public int ScanCount { get; init; } = 10;
+
+    public QualityResult Grade(
+        GrayImage image,
+        ImageRect symbolRect,
+        bool decoded,
+        EBarcodeSymbology symbology,
+        bool checkQuietZone,
+        List<Finding> findings
+    )
+    {
+        var result = new QualityResult { Method = "ISO/IEC 15416 近似（扫描反射率曲线）" };
+        ImageRect zone = symbolRect.ClampTo(image.Width, image.Height);
+        if (zone.Width < 8 || zone.Height < 4)
+        {
+            findings.Add(new Finding("barcode_grade_area_too_small", EVerdict.Fail, "条码区域过小，无法评分", zone));
+            return result;
+        }
+
+        bool vertical = IsVerticalBars(image.Crop(zone));
+        int margin = Math.Max(20, (vertical ? zone.Width : zone.Height) / 3);
+        ImageRect expanded = vertical ? zone.Inflate(margin, 0) : zone.Inflate(0, margin);
+        expanded = expanded.ClampTo(image.Width, image.Height);
+        GrayImage crop = image.Crop(expanded);
+        if (!vertical)
+        {
+            crop = ImageOps.Transpose(crop);
+        }
+
+        int zoneStart = vertical ? zone.X - expanded.X : zone.Y - expanded.Y;
+        int zoneLen = vertical ? zone.Width : zone.Height;
+        bool leftAtBorder = vertical ? expanded.X == 0 : expanded.Y == 0;
+        bool rightAtBorder = vertical ? expanded.Right == image.Width : expanded.Bottom == image.Height;
+
+        (int barTop, int barBottom) = FindBarRows(crop, zoneStart, zoneLen);
+        if (barBottom - barTop < 3)
+        {
+            findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, "区域内未找到条/空结构", zone));
+            return result;
+        }
+
+        foreach ((int top, int bottom, int columns) in FindLineDefects(crop, barTop, barBottom, zoneStart, zoneLen).OrderByDescending(d => d.Columns).Take(3))
+        {
+            ImageRect r = vertical
+                ? new ImageRect(expanded.X + zoneStart, expanded.Y + top, zoneLen, bottom - top)
+                : new ImageRect(expanded.X + top, expanded.Y + zoneStart, bottom - top, zoneLen);
+            findings.Add(new Finding("barcode_line_defect", EVerdict.Fail, $"条码横向断线/划痕：{bottom - top} 行，{columns} 列与其余行不一致", r));
+        }
+
+        bool integerModules = symbology is EBarcodeSymbology.Code128 or EBarcodeSymbology.Code93
+            or EBarcodeSymbology.Ean13 or EBarcodeSymbology.Ean8 or EBarcodeSymbology.UpcA or EBarcodeSymbology.UpcE;
+        double requiredQz = symbology is EBarcodeSymbology.Ean13 or EBarcodeSymbology.Ean8
+            or EBarcodeSymbology.UpcA or EBarcodeSymbology.UpcE ? 7 : 10;
+
+        // 两遍：先用细孔径估计模块宽 X，再按 ISO 的做法用约 0.5X 的测量孔径重测，
+        // 抑制纸面纹理与 JPEG 噪声对缺陷度/边缘位置的干扰（低分辨率时影响尤其大）。
+        int span = barBottom - barTop;
+        List<ScanMeasure> scans = Scan(crop, barTop, span, 0, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+        if (scans.Count > 0)
+        {
+            double x0 = ImageOps.Median(scans.Select(s => s.X).ToArray());
+            int aperture = (int)Math.Round(x0 * 0.25);
+            if (aperture >= 1)
+            {
+                List<ScanMeasure> rescans = Scan(crop, barTop, span, aperture, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+                if (rescans.Count >= scans.Count / 2)
+                {
+                    scans = rescans;
+                }
+            }
+        }
+
+        double decodeGrade = decoded ? 4 : 0;
+        if (scans.Count < Math.Max(1, ScanCount / 2))
+        {
+            findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, $"仅 {scans.Count}/{ScanCount} 条扫描线可分析", zone));
+            result.Metrics.Add(new QualityMetric("decode", "译码", decoded ? 1 : 0, decodeGrade));
+            return result;
+        }
+
+        double xMedian = ImageOps.Median(scans.Select(s => s.X).ToArray());
+        bool lowRes = xMedian < _p.MinModulePixels;
+        foreach (ScanMeasure s in scans)
+        {
+            s.ScanGrade = lowRes
+                ? new[] { decodeGrade, s.RminGrade, s.ScGrade, s.EcGrade, s.QzGrade ?? 4 }.Min()
+                : new[] { decodeGrade, s.RminGrade, s.ScGrade, s.EcGrade, s.ModGrade, s.DefGrade, s.DecGrade ?? 4, s.QzGrade ?? 4 }.Min();
+        }
+
+        result.Grade = scans.Average(s => s.ScanGrade);
+        result.Metrics.Add(new QualityMetric("decode", "译码", decoded ? 1 : 0, decodeGrade));
+        AddMetric(result, scans, "symbol_contrast", "符号反差 SC", s => s.Sc, s => s.ScGrade, "%");
+        AddMetric(result, scans, "rmin_rmax", "Rmin/Rmax", s => s.Rmin / Math.Max(1e-6, s.Rmax), s => s.RminGrade, "");
+        AddMetric(result, scans, "edge_contrast_min", "最小边缘反差 ECmin", s => s.EcMin, s => s.EcGrade, "%");
+        AddMetric(result, scans, "modulation", "调制比 MOD", s => s.Mod, s => s.ModGrade, "");
+        AddMetric(result, scans, "defects", "缺陷度 Defects", s => s.Defects, s => s.DefGrade, "");
+        if (integerModules)
+        {
+            AddMetric(result, scans, "decodability", "可译码度(近似)", s => s.Decodability ?? 0, s => s.DecGrade ?? 0, "");
+        }
+        else
+        {
+            result.Metrics.Add(new QualityMetric("decodability", "可译码度", 0, 0, "", applicable: false) { Note = "该码制宽窄比非整数模块，未实现参考译码算法" });
+        }
+
+        List<ScanMeasure> qzScans = scans.Where(s => s.QzGrade.HasValue).ToList();
+        if (qzScans.Count > 0)
+        {
+            AddMetric(result, qzScans, "quiet_zone", $"静区(≥{requiredQz}X)", s => s.QuietZoneModules, s => s.QzGrade ?? 0, "X");
+        }
+        else if (checkQuietZone)
+        {
+            result.Metrics.Add(new QualityMetric("quiet_zone", "静区", 0, 0, "X", applicable: false) { Note = "码贴近图像边缘，无法测量" });
+        }
+
+        result.Metrics.Add(new QualityMetric("x_dimension", "模块宽 X", scans.Average(s => s.X), 4, "px") { Informational = true });
+        result.Metrics.Add(new QualityMetric("print_growth", "印刷增益", scans.Average(s => s.Growth), 4, "X") { Informational = true, Note = "条宽相对理论值的扩展，正值为墨迹扩散" });
+        result.Metrics.Add(new QualityMetric("scan_count", "有效扫描线", scans.Count, 4, "") { Informational = true });
+
+        if (lowRes)
+        {
+            foreach (QualityMetric m in result.Metrics.Where(m => m.Key is "modulation" or "defects" or "decodability"))
+            {
+                m.Informational = true;
+                m.Note = $"模块宽 {xMedian:F1}px < {_p.MinModulePixels:F0}px，受相机分辨率限制，仅供参考";
+            }
+
+            result.Method += $"（分辨率不足：X={xMedian:F1}px，调制比/缺陷度/可译码度不参与评级）";
+        }
+
+        QualityMetric? worst = result.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).FirstOrDefault();
+        result.LimitingMetric = worst?.Key;
+
+        if (!decoded)
+        {
+            findings.Add(new Finding("barcode_not_decoded", EVerdict.Fail, "条码无法译码，质量等级为 F", zone));
+        }
+
+        foreach (ScanMeasure s in qzScans)
+        {
+            if (s.QzGrade == 0)
+            {
+                findings.Add(new Finding("barcode_quiet_zone", EVerdict.Fail, $"静区不足：{s.QuietZoneModules:F1}X < {requiredQz}X", zone));
+                break;
+            }
+        }
+
+        return result;
+    }
+
+    private static void AddMetric(QualityResult r, List<ScanMeasure> scans, string key, string name, Func<ScanMeasure, double> value, Func<ScanMeasure, double> grade, string unit)
+    {
+        // 值取平均便于阅读，等级取扫描线平均（与综合等级的计算口径一致）。
+        r.Metrics.Add(new QualityMetric(key, name, Math.Round(scans.Average(value), 3), scans.Average(grade), unit));
+    }
+
+    private static bool IsVerticalBars(GrayImage crop)
+    {
+        (float[] gx, float[] gy) = Gradient.Sobel(crop);
+        double sx = 0;
+        double sy = 0;
+        for (int i = 0; i < gx.Length; i++)
+        {
+            sx += Math.Abs(gx[i]);
+            sy += Math.Abs(gy[i]);
+        }
+
+        return sx >= sy;
+    }
+
+    /// <summary>找出条的上下范围：边缘跳变多的行。避免把条码下方的人读文字当成条。</summary>
+    private static (int top, int bottom) FindBarRows(GrayImage crop, int start, int len)
+    {
+        int[] hist = Thresholding.Histogram(crop);
+        int t = Thresholding.Otsu(hist);
+        var transitions = new int[crop.Height];
+        for (int y = 0; y < crop.Height; y++)
+        {
+            int n = 0;
+            bool prev = crop[start, y] <= t;
+            for (int x = start + 1; x < start + len && x < crop.Width; x++)
+            {
+                bool cur = crop[x, y] <= t;
+                if (cur != prev)
+                {
+                    n++;
+                }
+
+                prev = cur;
+            }
+
+            transitions[y] = n;
+        }
+
+        int max = transitions.Max();
+        if (max < 6)
+        {
+            return (0, 0);
+        }
+
+        int limit = Math.Max(6, max / 2);
+        var runs = new List<(int Top, int Bottom)>();
+        int runTop = -1;
+        for (int y = 0; y <= crop.Height; y++)
+        {
+            bool on = y < crop.Height && transitions[y] >= limit;
+            if (on && runTop < 0)
+            {
+                runTop = y;
+            }
+            else if (!on && runTop >= 0)
+            {
+                runs.Add((runTop, y));
+                runTop = -1;
+            }
+        }
+
+        // 条中间的横向白线/划痕会把条区切成两段：间隙短（≤ 合并后长度的 15%）的相邻段合并，白线留给断线检测。
+        var merged = new List<(int Top, int Bottom)>();
+        foreach ((int top, int bottom) run in runs)
+        {
+            if (merged.Count > 0)
+            {
+                (int pt, int pb) = merged[^1];
+                int gap = run.top - pb;
+                if (gap <= Math.Max(4, 0.15 * (run.bottom - pt)))
+                {
+                    merged[^1] = (pt, run.bottom);
+                    continue;
+                }
+            }
+
+            merged.Add(run);
+        }
+
+        (int bestTop, int bestBottom) = merged.Count == 0 ? (0, 0) : merged.OrderByDescending(m => m.Bottom - m.Top).First();
+        return (bestTop, bestBottom);
+    }
+
+    /// <summary>
+    /// 横向断线/划痕检测（热敏打印头坏点在梯形码上形成的白线、刮痕、横向污线）：
+    /// 条码沿条方向应处处相同。以各行的中位剖面为参考，每行允许整体平移（容忍倾斜）与 ±1px 边缘抖动，
+    /// 与参考偏差超过半个反差的列数达到 max(3, 5% 符号宽) 的行记为缺陷行；连续缺陷行即一条断线。
+    /// ISO 15416 只取 10 条扫描线，细线很容易从扫描线之间漏过，所以单独检查每一行。
+    /// </summary>
+    private static List<(int Top, int Bottom, int Columns)> FindLineDefects(GrayImage crop, int barTop, int barBottom, int start, int len)
+    {
+        var defects = new List<(int, int, int)>();
+        int end = Math.Min(crop.Width, start + len);
+        int width = end - start;
+        int margin = Math.Max(2, (barBottom - barTop) / 20);
+        int top = barTop + margin;
+        int bottom = barBottom - margin;
+        if (width < 16 || bottom - top < 6)
+        {
+            return defects;
+        }
+
+        // 参考剖面：最多 31 行的逐列中位数。
+        int samples = Math.Min(31, bottom - top);
+        var reference = new double[width];
+        var column = new double[samples];
+        for (int x = 0; x < width; x++)
+        {
+            for (int k = 0; k < samples; k++)
+            {
+                int y = top + (int)((long)k * (bottom - top - 1) / Math.Max(1, samples - 1));
+                column[k] = crop[start + x, y];
+            }
+
+            Array.Sort(column);
+            reference[x] = column[samples / 2];
+        }
+
+        double[] sorted = (double[])reference.Clone();
+        Array.Sort(sorted);
+        double ink = sorted[(int)(0.1 * (width - 1))];
+        double paper = sorted[(int)(0.9 * (width - 1))];
+        double thr = 0.5 * (paper - ink);
+        if (thr < 10)
+        {
+            return defects;
+        }
+
+        var lo = new double[width];
+        var hi = new double[width];
+        for (int x = 0; x < width; x++)
+        {
+            lo[x] = Math.Min(reference[Math.Max(0, x - 1)], Math.Min(reference[x], reference[Math.Min(width - 1, x + 1)]));
+            hi[x] = Math.Max(reference[Math.Max(0, x - 1)], Math.Max(reference[x], reference[Math.Min(width - 1, x + 1)]));
+        }
+
+        // 每行允许的整体平移：约 ±5° 倾斜在条高一半处造成的位移。
+        int maxShift = Math.Max(1, (int)Math.Ceiling((barBottom - barTop) * 0.045));
+        int minColumns = Math.Max(3, (int)(0.05 * width));
+        int runStart = -1;
+        int runMax = 0;
+        for (int y = top; y <= bottom; y++)
+        {
+            int count = int.MaxValue;
+            if (y < bottom)
+            {
+                for (int sh = -maxShift; sh <= maxShift && count > 0; sh++)
+                {
+                    int c = 0;
+                    for (int x = Math.Max(0, -sh); x < width && x + sh < width; x++)
+                    {
+                        double v = crop[start + x + sh, y];
+                        if (v < lo[x] - thr || v > hi[x] + thr)
+                        {
+                            c++;
+                        }
+                    }
+
+                    count = Math.Min(count, c);
+                }
+            }
+
+            bool bad = y < bottom && count >= minColumns;
+            if (bad)
+            {
+                if (runStart < 0)
+                {
+                    runStart = y;
+                    runMax = 0;
+                }
+
+                runMax = Math.Max(runMax, count);
+            }
+            else if (runStart >= 0)
+            {
+                defects.Add((runStart, y, runMax));
+                runStart = -1;
+            }
+        }
+
+        return defects;
+    }
+
+    private List<ScanMeasure> Scan(GrayImage crop, int barTop, int span, int aperture, int zoneStart, int zoneLen, bool integerModules, double requiredQz, bool leftAtBorder, bool rightAtBorder, bool checkQuietZone)
+    {
+        var scans = new List<ScanMeasure>();
+        for (int i = 0; i < ScanCount; i++)
+        {
+            int y = barTop + (int)Math.Round(span * (0.1 + 0.8 * i / Math.Max(1, ScanCount - 1)));
+            double[] profile = Profile(crop, y, aperture);
+            ScanMeasure? m = Analyze(profile, zoneStart, zoneLen, integerModules, requiredQz, leftAtBorder, rightAtBorder, checkQuietZone);
+            if (m != null)
+            {
+                scans.Add(m);
+            }
+        }
+
+        return scans;
+    }
+
+    /// <summary>扫描反射率曲线：以 (2r+1)×max(3, 2r+1) 的方形孔径平均（r=0 时为 3 行平均）。</summary>
+    private double[] Profile(GrayImage crop, int y, int r)
+    {
+        int ry = Math.Max(1, r);
+        var col = new double[crop.Width];
+        for (int x = 0; x < crop.Width; x++)
+        {
+            double s = 0;
+            for (int dy = -ry; dy <= ry; dy++)
+            {
+                s += crop.GetClamped(x, y + dy);
+            }
+
+            col[x] = s / (2 * ry + 1);
+        }
+
+        var p = new double[crop.Width];
+        for (int x = 0; x < crop.Width; x++)
+        {
+            double s = 0;
+            int n = 0;
+            for (int dx = -r; dx <= r; dx++)
+            {
+                int xx = x + dx;
+                if (xx >= 0 && xx < col.Length)
+                {
+                    s += col[xx];
+                    n++;
+                }
+            }
+
+            p[x] = _p.Reflectance(s / n);
+        }
+
+        return p;
+    }
+
+    internal ScanMeasure? Analyze(
+        double[] p,
+        int zoneStart,
+        int zoneLen,
+        bool integerModules,
+        double requiredQz,
+        bool leftAtBorder,
+        bool rightAtBorder,
+        bool checkQuietZone
+    )
+    {
+        int zEnd = Math.Min(p.Length, zoneStart + zoneLen);
+        double rmax = double.MinValue;
+        double rmin = double.MaxValue;
+        for (int i = zoneStart; i < zEnd; i++)
+        {
+            rmax = Math.Max(rmax, p[i]);
+            rmin = Math.Min(rmin, p[i]);
+        }
+
+        double sc = rmax - rmin;
+        if (sc < 5)
+        {
+            return null;
+        }
+
+        double gt = (rmax + rmin) / 2;
+        int first = -1;
+        int last = -1;
+        for (int i = zoneStart; i < zEnd; i++)
+        {
+            if (p[i] < gt)
+            {
+                if (first < 0)
+                {
+                    first = i;
+                }
+
+                last = i;
+            }
+        }
+
+        if (first < 0)
+        {
+            return null;
+        }
+
+        // 元素分段（含两端静区作为空）。
+        var elements = new List<(int start, int end, bool bar)>();
+        int segStart = first;
+        bool segBar = true;
+        for (int i = first + 1; i <= last + 1; i++)
+        {
+            bool bar = i <= last && p[i] < gt;
+            if (i == last + 1 || bar != segBar)
+            {
+                elements.Add((segStart, i, segBar));
+                segStart = i;
+                segBar = bar;
+            }
+        }
+
+        int barCount = elements.Count(e => e.bar);
+        if (barCount < 3)
+        {
+            return null;
+        }
+
+        // 静区：从首条向左/末条向右，直到遇到墨迹或边界。
+        int qzL = 0;
+        for (int i = first - 1; i >= 0 && p[i] >= gt; i--)
+        {
+            qzL++;
+        }
+
+        int qzR = 0;
+        for (int i = last + 1; i < p.Length && p[i] >= gt; i++)
+        {
+            qzR++;
+        }
+
+        // 亚像素边缘位置 → 元素宽度。
+        var edges = new List<double> { Cross(p, first, gt) };
+        for (int k = 1; k < elements.Count; k++)
+        {
+            edges.Add(Cross(p, elements[k].start, gt));
+        }
+
+        edges.Add(Cross(p, last + 1, gt));
+        var widths = new double[elements.Count];
+        for (int k = 0; k < elements.Count; k++)
+        {
+            widths[k] = Math.Max(0.3, edges[k + 1] - edges[k]);
+        }
+
+        double x = EstimateModule(widths);
+
+        // 元素反射率与边缘反差。
+        var refl = new List<double>();
+        double leftQzR = MaxRange(p, Math.Max(0, first - Math.Max(1, qzL)), first);
+        double rightQzR = MaxRange(p, last + 1, Math.Min(p.Length, last + 1 + Math.Max(1, qzR)));
+        refl.Add(leftQzR);
+        foreach (var e in elements)
+        {
+            refl.Add(e.bar ? MinRange(p, e.start, e.end) : MaxRange(p, e.start, e.end));
+        }
+
+        refl.Add(rightQzR);
+        double ecMin = double.MaxValue;
+        for (int k = 1; k < refl.Count; k++)
+        {
+            ecMin = Math.Min(ecMin, Math.Abs(refl[k] - refl[k - 1]));
+        }
+
+        // 元素内部不规则度 ERN。
+        double ernMax = 0;
+        foreach (var e in elements)
+        {
+            ernMax = Math.Max(ernMax, Ern(p, e.start, e.end, e.bar));
+        }
+
+        double mod = ecMin / sc;
+        double defects = ernMax / sc;
+        var m = new ScanMeasure
+        {
+            Rmax = rmax,
+            Rmin = rmin,
+            Sc = sc,
+            EcMin = ecMin,
+            Mod = mod,
+            Defects = defects,
+            X = x,
+            RminGrade = rmin <= 0.5 * rmax ? 4 : 0,
+            ScGrade = _p.SymbolContrast.Discrete(sc),
+            EcGrade = ecMin >= _p.MinEdgeContrast ? 4 : 0,
+            ModGrade = _p.LinearModulation.Discrete(mod),
+            DefGrade = _p.LinearDefects.Discrete(defects),
+        };
+
+        double growthBar = 0;
+        double growthSpace = 0;
+        int nb = 0;
+        int ns = 0;
+        double maxDev = 0;
+        for (int k = 0; k < elements.Count; k++)
+        {
+            double modules = widths[k] / x;
+            double rounded = Math.Max(1, Math.Round(modules));
+            double dev = modules - rounded;
+            maxDev = Math.Max(maxDev, Math.Abs(dev));
+            if (elements[k].bar)
+            {
+                growthBar += dev;
+                nb++;
+            }
+            else
+            {
+                growthSpace += dev;
+                ns++;
+            }
+        }
+
+        m.Growth = ((nb > 0 ? growthBar / nb : 0) - (ns > 0 ? growthSpace / ns : 0)) / 2;
+        if (integerModules)
+        {
+            // 可译码度用“相似边距离”（相邻条+空之和）判定：它与墨迹扩散无关，ISO 15416 的参考译码也基于此。
+            // 局部模块宽取前后 6 个元素的平均，容忍印刷/拍摄造成的横向比例漂移。
+            double maxEDev = 0;
+            for (int k = 0; k + 1 < widths.Length; k++)
+            {
+                int a0 = Math.Max(0, k - 2);
+                int a1 = Math.Min(widths.Length, a0 + 6);
+                a0 = Math.Max(0, a1 - 6);
+                double sum = 0;
+                double mods = 0;
+                for (int j = a0; j < a1; j++)
+                {
+                    sum += widths[j];
+                    mods += Math.Max(1, Math.Round(widths[j] / x));
+                }
+
+                double xLocal = sum / Math.Max(1, mods);
+                double e = (widths[k] + widths[k + 1]) / xLocal;
+                maxEDev = Math.Max(maxEDev, Math.Abs(e - Math.Max(2, Math.Round(e))));
+            }
+
+            m.Decodability = Math.Clamp(1 - 2 * maxEDev, 0, 1);
+            m.DecGrade = _p.LinearDecodability.Discrete(m.Decodability.Value);
+        }
+
+        double qz = Math.Min(qzL, qzR) / x;
+        m.QuietZoneModules = qz;
+        if (checkQuietZone)
+        {
+            bool leftLimited = leftAtBorder && first - qzL == 0;
+            bool rightLimited = rightAtBorder && last + qzR == p.Length - 1;
+            bool insufficient = qz < requiredQz;
+            if (!insufficient || !(leftLimited || rightLimited))
+            {
+                m.QzGrade = insufficient ? 0 : 4;
+            }
+        }
+
+        return m;
+    }
+
+    /// <summary>估计模块宽 X：在最窄元素附近搜索，使所有元素宽度最接近整数倍。</summary>
+    internal static double EstimateModule(double[] widths)
+    {
+        double[] sorted = widths.OrderBy(w => w).ToArray();
+        double p10 = sorted[Math.Min(sorted.Length - 1, sorted.Length / 10)];
+        double best = p10;
+        double bestErr = double.MaxValue;
+        for (double c = p10 * 0.6; c <= p10 * 1.4; c += p10 * 0.01)
+        {
+            double err = 0;
+            foreach (double w in widths)
+            {
+                double mm = w / c;
+                double r = Math.Max(1, Math.Round(mm));
+                err += (mm - r) * (mm - r) + (mm < 0.6 ? 1 : 0);
+            }
+
+            if (err < bestErr)
+            {
+                bestErr = err;
+                best = c;
+            }
+        }
+
+        return best;
+    }
+
+    private static double Cross(double[] p, int i, double gt)
+    {
+        if (i <= 0 || i >= p.Length)
+        {
+            return Math.Clamp(i, 0, p.Length);
+        }
+
+        double a = p[i - 1];
+        double b = p[i];
+        if (Math.Abs(b - a) < 1e-9)
+        {
+            return i;
+        }
+
+        return i - 1 + Math.Clamp((gt - a) / (b - a), 0, 1) + 0.5;
+    }
+
+    private static double MaxRange(double[] p, int s, int e)
+    {
+        double m = double.MinValue;
+        for (int i = Math.Max(0, s); i < Math.Min(p.Length, e); i++)
+        {
+            m = Math.Max(m, p[i]);
+        }
+
+        return m == double.MinValue ? 0 : m;
+    }
+
+    private static double MinRange(double[] p, int s, int e)
+    {
+        double m = double.MaxValue;
+        for (int i = Math.Max(0, s); i < Math.Min(p.Length, e); i++)
+        {
+            m = Math.Min(m, p[i]);
+        }
+
+        return m == double.MaxValue ? 0 : m;
+    }
+
+    /// <summary>元素反射率不规则度：去掉两侧过渡斜坡后，元素内部的最大峰谷差。</summary>
+    private static double Ern(double[] p, int s, int e, bool bar)
+    {
+        if (e - s < 3)
+        {
+            return 0;
+        }
+
+        // 空：内部应为高平台；条：内部应为低平台。统一按“空”处理（条取反）。
+        double Get(int i)
+        {
+            return bar ? -p[i] : p[i];
+        }
+
+        int a = s;
+        while (a + 1 < e && Get(a + 1) >= Get(a))
+        {
+            a++;
+        }
+
+        int b = e - 1;
+        while (b - 1 > a && Get(b - 1) >= Get(b))
+        {
+            b--;
+        }
+
+        if (b <= a)
+        {
+            return 0;
+        }
+
+        double peak = double.MinValue;
+        double valley = double.MaxValue;
+        for (int i = a; i <= b; i++)
+        {
+            peak = Math.Max(peak, Get(i));
+            valley = Math.Min(valley, Get(i));
+        }
+
+        return peak - valley;
+    }
+}

@@ -1,0 +1,15 @@
+<Project>
+  <!-- v2 是独立重构版本：不继承上层 Directory.Build.props（其中引用 DP.Vision 别名）。 -->
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Version>2.0.0-alpha.1</Version>
+    <Product>DP.LabelInspection V2</Product>
+    <Company>DP</Company>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DP.LabelInspection.V2.Wpf</RootNamespace>
+    <AssemblyName>DP.LabelInspection.V2.Wpf</AssemblyName>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Engines.ZXing/DP.LabelInspection.V2.Engines.ZXing.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Engines.PaddleOcr/DP.LabelInspection.V2.Engines.PaddleOcr.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="models/README.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

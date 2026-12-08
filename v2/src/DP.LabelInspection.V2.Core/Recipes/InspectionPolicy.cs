@@ -1,0 +1,25 @@
+using DP.LabelInspection.V2.Results;
+
+namespace DP.LabelInspection.V2.Recipes;
+
+/// <summary>判定策略：把“不确定”情况映射为 Review 或 Fail，由现场决定严格程度。</summary>
+public sealed class InspectionPolicy
+{
+    /// <summary>配方有数据绑定但本次没有下发数据。</summary>
+    public EVerdict MissingJobData { get; set; } = EVerdict.Fail;
+
+    /// <summary>识别置信度不足。</summary>
+    public EVerdict LowConfidence { get; set; } = EVerdict.Review;
+
+    /// <summary>成像条件差（对比度/清晰度不足）。</summary>
+    public EVerdict PoorImage { get; set; } = EVerdict.Review;
+
+    /// <summary>单区域超时（毫秒），0 不限。</summary>
+    public int ZoneTimeoutMs { get; set; } = 5000;
+
+    /// <summary>区域并行度。</summary>
+    public int MaxParallelZones { get; set; } = 4;
+
+    /// <summary>自动绑定的最低相似度：低于此值认为“字段未找到”，高于此值但不完全相同判“不一致”。</summary>
+    public double AutoBindMinSimilarity { get; set; } = 0.5;
+}

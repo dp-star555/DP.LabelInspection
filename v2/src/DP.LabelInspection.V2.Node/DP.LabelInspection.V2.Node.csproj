@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DP.LabelInspection.V2.Node</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>标签检测 V2 流程节点：配置包（LabelNodeConfig）、输入输出端口与无界面运行时。不引用任何 UI，也不引用具体识别引擎。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DP.LabelInspection.V2.Tests" />
+  </ItemGroup>
+</Project>

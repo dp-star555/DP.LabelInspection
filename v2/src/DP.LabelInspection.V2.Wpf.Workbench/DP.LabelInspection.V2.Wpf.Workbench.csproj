@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DP.LabelInspection.V2.Wpf.Workbench</RootNamespace>
+    <Description>标签检测业务界面：检测编辑器（工作台与节点配置页共用）、字库制作、良品模型/标定/评级、节点配置页。由通用控件组合；识别引擎、对话框、文件位置由宿主通过 IWorkbenchHost 注入。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DP.LabelInspection.V2.Core/DP.LabelInspection.V2.Core.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Node/DP.LabelInspection.V2.Node.csproj" />
+    <ProjectReference Include="../DP.LabelInspection.V2.Wpf.Controls/DP.LabelInspection.V2.Wpf.Controls.csproj" />
+  </ItemGroup>
+</Project>

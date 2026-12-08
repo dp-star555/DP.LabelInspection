@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using DP.LabelInspection.V2.Anomaly;
+using DP.LabelInspection.V2.Content;
+using DP.LabelInspection.V2.Engines;
+using DP.LabelInspection.V2.Glyphs;
+using DP.LabelInspection.V2.Imaging;
+using DP.LabelInspection.V2.Quality;
+using DP.LabelInspection.V2.Recipes;
+using DP.LabelInspection.V2.Results;
+using DP.LabelInspection.V2.Zones;
+using DP.LabelInspection.V2.Zoning;
+
+namespace DP.LabelInspection.V2.Inspection;
+
+/// <summary>
+/// 单区域处理：类型判别 → 识别 → 内容约束 → 质量评分 → 区域判定。
+/// 识别与质量独立：读不出的码仍会给出 F 级质量；识别正确不代表质量合格。
+/// </summary>
+internal sealed class ZoneProcessor
+{
+    private readonly InspectionEngines _engines;
+    private readonly InspectionPolicy _policy;
+    private readonly GradingProfile _grading;
+
+    public ZoneProcessor(InspectionEngines engines, InspectionPolicy policy, GradingProfile? grading = null)
+    {
+        _engines = engines;
+        _policy = policy;
+        _grading = grading ?? GradingProfile.Default;
+    }
+
+    /// <summary>彩色图（颜色区用，可空）。</summary>
+    public ColorImage? Color { get; init; }
+
+    /// <summary>纸面白（颜色区白平衡用，可空）。</summary>
+    public (double R, double G, double B)? PaperWhite { get; init; }
+
+    public ZoneResult Process(GrayImage image, Zone zone, BarcodeReading? cached, CancellationToken ct, IReadOnlyList<ImageRect>? neighbors = null)
+    {
+        var result = new ZoneResult
+        {
+            ZoneId = zone.Id,
+            Name = zone.DisplayName,
+            Kind = zone.Kind,
+            Origin = zone.Origin,
+            Tasks = zone.Tasks,
+            Rect = zone.Rect,
+        };
+        ImageRect rect = zone.Rect.ClampTo(image.Width, image.Height);
+        if (rect.Width < 4 || rect.Height < 4)
+        {
+            result.Add(new Finding("zone_out_of_image", EVerdict.Error, $"区域 {zone.Rect} 超出图像或过小", zone.Rect));
+            result.ComputeVerdict();
+            return result;
+        }
+
+        if (rect != zone.Rect)
+        {
+            result.Add(new Finding("zone_clipped", EVerdict.Review, "区域部分超出图像（定位偏移过大？），已截断", zone.Rect));
+            result.Rect = rect;
+        }
+
+        EZoneKind kind = zone.Kind;
+        if (kind == EZoneKind.Auto)
+        {
+            (kind, BarcodeReading? r) = ZoneClassifier.Classify(image, rect, _engines.BarcodeReader, ct);
+            cached ??= r?.Offset(rect.X, rect.Y);
+            result.Kind = kind;
+        }
+
+        EZoneTasks tasks = zone.Tasks;
+        if (!kind.CanRecognize())
+        {
+            tasks &= ~EZoneTasks.Recognize;
+        }
+
+        if (kind is EZoneKind.Blank)
+        {
+            tasks |= EZoneTasks.Grade;
+        }
+
+        result.Tasks = tasks;
+        ct.ThrowIfCancellationRequested();
+        switch (kind)
+        {
+            case EZoneKind.Text:
+                ProcessText(image, zone, rect, tasks, result, ct);
+                break;
+            case EZoneKind.Barcode1D:
+            case EZoneKind.QrCode:
+            case EZoneKind.DataMatrix:
+                ProcessCode(image, zone, kind, rect, tasks, cached, result, neighbors ?? Array.Empty<ImageRect>(), ct);
+                break;
+            case EZoneKind.Blank:
+                result.Quality = new BlankAreaGrader(_grading).Grade(image, rect, zone.Options.MaxSpotArea, result.Findings);
+                break;
+            case EZoneKind.Color:
+                result.Quality = new ColorChecker(_grading).Grade(Color, rect, zone.Options.Color, PaperWhite, result.Findings);
+                result.ComputeVerdict();
+                return result;
+            case EZoneKind.Graphic:
+                if ((tasks & EZoneTasks.Grade) != 0)
+                {
+                    result.Quality = new GraphicGrader(_grading).Grade(image, rect, zone.Options.ReferenceImage, zone.Options.ReferenceSearchRadius, zone.Options.MaxDefectArea, result.Findings);
+                }
+
+                break;
+        }
+
+        if (zone.Options.AnomalyModel != null && (tasks & EZoneTasks.Grade) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            QualityMetric anomaly = new AnomalyDetector(_grading).Detect(image, rect, zone.Options.AnomalyModel, result.Findings);
+            result.Quality ??= new QualityResult { Method = "良品统计异常检测" };
+            result.Quality.AddAndRecompute(anomaly);
+        }
+
+        ApplyGradeRequirement(zone, result);
+        result.ComputeVerdict();
+        return result;
+    }
+
+    private void ProcessText(GrayImage image, Zone zone, ImageRect rect, EZoneTasks tasks, ZoneResult result, CancellationToken ct)
+    {
+        List<ImageRect> lines = TextLineSplitter.Split(image, rect, zone.Options.MultiLine);
+        List<double>? charConf = null;
+        if ((tasks & EZoneTasks.Recognize) != 0)
+        {
+            if (_engines.TextRecognizer == null)
+            {
+                result.Add(new Finding("ocr_unavailable", EVerdict.Error, "未加载字符识别模型，无法识别", rect));
+            }
+            else
+            {
+                var rec = new Recognition { Engine = _engines.TextRecognizer.Name };
+                charConf = new List<double>();
+                foreach (ImageRect line in lines)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    TextRecognition tr = _engines.TextRecognizer.Recognize(image.Crop(line), ct);
+                    rec.Lines.Add(new TextLineReading { Text = tr.Text, Confidence = tr.Confidence, Rect = line, CharConfidences = tr.CharConfidences });
+                    charConf.AddRange(tr.CharConfidences);
+                }
+
+                rec.Text = string.Join("\n", rec.Lines.Select(l => l.Text));
+                rec.Confidence = rec.Lines.Count == 0 ? 0 : rec.Lines.Min(l => l.Confidence);
+                rec.Reliable = rec.Text.Trim().Length > 0 && rec.Confidence >= zone.Options.MinConfidence;
+                result.Recognition = rec;
+                if (rec.Text.Trim().Length == 0)
+                {
+                    result.Add(new Finding("text_unreadable", EVerdict.Fail, "未识别出字符", rect));
+                }
+                else
+                {
+                    if (!rec.Reliable)
+                    {
+                        result.Add(new Finding("text_low_confidence", _policy.LowConfidence, $"识别置信度 {rec.Confidence:F2} 低于 {zone.Options.MinConfidence:F2}", rect));
+                    }
+
+                    ContentVerifier.Verify(zone, rec, result);
+                }
+            }
+        }
+
+        if ((tasks & EZoneTasks.Grade) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings);
+            if (!string.IsNullOrWhiteSpace(zone.Options.GlyphLibraryId))
+            {
+                CompareGlyphs(image, zone, rect, lines, result);
+            }
+        }
+    }
+
+    private void CompareGlyphs(GrayImage image, Zone zone, ImageRect rect, List<ImageRect> lines, ZoneResult result)
+    {
+        string id = zone.Options.GlyphLibraryId!;
+        GlyphLibrary? library = _engines.GlyphLibraries?.Get(id, zone.Options.GlyphLibraryRevision);
+        if (library == null)
+        {
+            result.Add(new Finding("glyph_library_missing", EVerdict.Error, $"字库 {id} r{zone.Options.GlyphLibraryRevision} 不存在或未加载", rect));
+            return;
+        }
+
+        // 字符身份：优先用识别结果（且只在识别可靠时），否则退回固定期望值。
+        List<string>? texts = null;
+        if (result.Recognition != null && result.Recognition.Reliable && result.Recognition.Lines.Count == lines.Count)
+        {
+            texts = result.Recognition.Lines.Select(l => l.Text).ToList();
+        }
+        else if (!string.IsNullOrEmpty(zone.Content.Expected))
+        {
+            texts = zone.Content.Expected.Replace("\r", "").Split('\n').ToList();
+        }
+
+        if (texts == null)
+        {
+            result.Add(new Finding("glyph_identity_unknown", EVerdict.Review, "无可靠识别结果也无固定期望值，无法确定字符身份，跳过单字比对", rect));
+            return;
+        }
+
+        QualityMetric metric = new GlyphComparer(_grading).Compare(image, lines, texts, library, result.Findings);
+        result.Quality!.AddAndRecompute(metric);
+    }
+
+    private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, IReadOnlyList<ImageRect> neighbors, CancellationToken ct)
+    {
+        List<BarcodeReading> readings;
+        if (cached != null)
+        {
+            readings = new List<BarcodeReading> { cached };
+        }
+        else if (_engines.BarcodeReader == null)
+        {
+            result.Add(new Finding("barcode_reader_unavailable", EVerdict.Error, "未配置读码引擎", rect));
+            return;
+        }
+        else
+        {
+            // 外扩一圈再读：用户划区常贴着码边，读码器需要静区。
+            ImageRect readRect = rect.Inflate(Math.Max(8, rect.Width / 10), Math.Max(8, rect.Height / 10)).ClampTo(image.Width, image.Height);
+            GrayImage crop = image.Crop(readRect);
+            IReadOnlyList<BarcodeReading> raw = _engines.BarcodeReader.Read(crop, kind, ct);
+            if (raw.Count == 0)
+            {
+                // 强噪声（高增益/暗光）会让读码器的二值化把条/模块打碎：轻度、中度平滑后各再试一次。只在读不出时才做，不影响正常耗时。
+                foreach (double sigma in new[] { 1.0, 1.8 })
+                {
+                    raw = _engines.BarcodeReader.Read(ImageOps.GaussianBlur(crop, sigma), kind, ct);
+                    if (raw.Count > 0)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            readings = raw
+                .Select(r => r.Offset(readRect.X, readRect.Y))
+                .Where(r => r.Bounds.CoveredBy(rect) > 0.3 || rect.Contains((int)r.Bounds.CenterX, (int)r.Bounds.CenterY))
+                .ToList();
+        }
+
+        EBarcodeSymbology wanted = zone.Options.Symbology;
+        List<BarcodeReading> matching = readings
+            .Where(r => wanted != EBarcodeSymbology.Unknown ? r.Symbology == wanted : r.Symbology.MatchesKind(kind))
+            .ToList();
+        bool decoded = matching.Count > 0;
+        if (readings.Count > 0 && matching.Count == 0)
+        {
+            result.Add(new Finding("code_symbology", EVerdict.Fail, $"码制不符：读到 {string.Join(",", readings.Select(r => r.Symbology))}，期望 {(wanted != EBarcodeSymbology.Unknown ? wanted.ToString() : kind.ToDisplay())}", rect));
+        }
+        else if (matching.Count == 0)
+        {
+            result.Add(new Finding("code_unreadable", EVerdict.Fail, "码无法译码", rect));
+            if (kind == EZoneKind.Barcode1D && Zoning.StripeRegionFinder.EstimateElementWidth(image, rect) is double element && element < 3.5)
+            {
+                // 平均条空宽 < 3.5px 时窄条通常 < 2px，已接近成像极限：多半是视野/分辨率问题而不是印刷问题，提示人工确认。
+                result.Add(new Finding("code_low_resolution", EVerdict.Review, $"条空平均宽约 {element:F1}px，窄条可能不足 2px，读不出可能是图像分辨率不足（请提高分辨率或缩小视野）", rect));
+            }
+        }
+        else if (matching.Count != Math.Max(1, zone.Options.ExpectedCount))
+        {
+            result.Add(new Finding("code_count", EVerdict.Fail, $"读到 {matching.Count} 个码，期望 {zone.Options.ExpectedCount} 个", rect));
+        }
+
+        BarcodeReading? primary = matching.FirstOrDefault();
+        if ((tasks & EZoneTasks.Recognize) != 0 && primary != null)
+        {
+            var rec = new Recognition
+            {
+                Text = string.Join("\n", matching.Select(m => m.Text)),
+                Confidence = 1,
+                Symbology = primary.Symbology,
+                SymbolCount = matching.Count,
+                Engine = _engines.BarcodeReader?.Name ?? "cache",
+                Reliable = matching.Count == Math.Max(1, zone.Options.ExpectedCount),
+            };
+            result.Recognition = rec;
+            ContentVerifier.Verify(zone, rec, result);
+        }
+
+        if ((tasks & EZoneTasks.Grade) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (kind == EZoneKind.Barcode1D)
+            {
+                result.Quality = new LinearBarcodeGrader(_grading).Grade(image, rect, decoded, primary?.Symbology ?? wanted, zone.Options.CheckQuietZone, result.Findings);
+            }
+            else
+            {
+                result.Quality = new MatrixCodeGrader(_grading) { LayoutObstacles = neighbors }.Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
+            }
+        }
+    }
+
+    private static void ApplyGradeRequirement(Zone zone, ZoneResult result)
+    {
+        QualityResult? q = result.Quality;
+        if (q == null)
+        {
+            return;
+        }
+
+        EGrade letter = q.Letter;
+        string limiting = q.LimitingMetric == null ? "" : $"（最差项：{q.Metrics.FirstOrDefault(m => m.Key == q.LimitingMetric)?.Name ?? q.LimitingMetric}）";
+        if (letter < zone.Options.MinGrade)
+        {
+            result.Add(new Finding("quality_below_min", EVerdict.Fail, $"打印质量 {letter}（{q.Score:F0}分）低于要求 {zone.Options.MinGrade}{limiting}", result.Rect));
+        }
+        else if (zone.Options.ReviewBelowGrade.HasValue && letter < zone.Options.ReviewBelowGrade.Value)
+        {
+            result.Add(new Finding("quality_marginal", EVerdict.Review, $"打印质量 {letter}（{q.Score:F0}分）接近下限{limiting}", result.Rect));
+        }
+    }
+}

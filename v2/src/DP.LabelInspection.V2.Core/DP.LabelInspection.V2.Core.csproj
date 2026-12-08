@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DP.LabelInspection.V2</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>标签检测 V2 核心：分区、识别/质量流水线、数据绑定、评分算法。无 UI、无原生依赖。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DP.LabelInspection.V2.Tests" />
+  </ItemGroup>
+</Project>
