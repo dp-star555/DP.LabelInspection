@@ -53,7 +53,7 @@
 | 字段绑定 | 文字/条码ROI交叉校验、每次请求的外部任务字段；校验周期、有效期、唯一读数；详见[DATA_BINDING.md](DATA_BINDING.md) |
 | 内容规则 | 明确预期、全匹配正则、字符集、长度；不从OCR生成预期。配置Expected时明确显示内容匹配/不匹配；实际读取可靠时匹配为内容OK、不符为NG；必需读取不可靠时NG并阻断后续质量。外观独立判定 |
 | 等宽单元 | 仅用户明确给出等宽布局/预期时使用，不用于强行切割随机Value |
-| 条码 | ZXing真实1D/QR等解码＋独立一维条/空隙缺墨、多墨检测；原图缺陷框、面积、局部阈值NG；另支持QR模块内部缺墨/多墨（[QR_PRINT.md](QR_PRINT.md)）；非ISO评级，DataMatrix外观未实现，见[BARCODE_PRINT.md](BARCODE_PRINT.md) |
+| 条码 | Vision 读码器（OpenCV 一维码 + QR，`LabelInspectionHost.CreateBarcodeReader`）解码＋独立一维条/空隙缺墨、多墨检测；原图缺陷框、面积、局部阈值NG；另支持QR模块内部缺墨/多墨（[QR_PRINT.md](QR_PRINT.md)）；非ISO评级，DataMatrix外观未实现，见[BARCODE_PRINT.md](BARCODE_PRINT.md) |
 | WinForms | 一维/QR独立ROI选项、条码F汇总＋单一缺陷标记视图＋完整子项（[说明](BARCODE_EVIDENCE_GROUPS.md)）、滚轮缩放/中右键平移/1:1/适应窗口、图像/鼠标ROI、坐标与规则编辑、库版本绑定、阈值、单字/参考/差异图、补库与下载 |
 | 桌面工作台 | 模型加载、样例加载、配方读写、逐图批量、自动报告历史、人工复核、ZIP导出 |
 | 中立几何验证 | Region游程/XLD contour亚像素折线可在当前画布显示；HALCON23.11实测提取，显示侧无HALCON依赖。验证底座与限制见[docs/archive/HALCON_CANVAS_FEASIBILITY.md](docs/archive/HALCON_CANVAS_FEASIBILITY.md)，不等于完整通用画布交付；新通用能力已独立至[DP.Vision](../DP.Vision/README.md)，旧工作台的WinForms/WPF图像和证据绘制现已接入DP.Vision，公开类型和矩形ROI事件保留，见[工作台迁移记录](VISION_WORKBENCH_MIGRATION.md)；[历史同机性能实测](docs/archive/CANVAS_BENCHMARK.md)为已归档的旧版基准（基准工具已删除），不是本轮工作台FPS结论 |
@@ -91,7 +91,7 @@ DP.LabelInspection.Runtime          net48 / net8，唯一标签运行时装配�
 DP.Vision.Algorithms                netstandard2.0，中立视觉任务契约
 DP.Vision.OpenCv                    net48 / net8，通用分割与印刷质量实现
 DP.Vision.PPOcr.Onnx                net48 / net8，PP-OCRv4检测与识别模型推理（无OpenCV、无标签依赖）
-DP.Vision.Zxing                     netstandard2.0，实际读码
+DP.Vision.Tools                     net48 / net8，工具层组合（多码制读码 BarcodeReaderSet）
 DP.LabelInspection                  net48 / net8，WinForms主控件与中立画布适配
 DP.LabelInspection.Wpf              net48 / net8，原生WPF控件与中立画布适配
 ```

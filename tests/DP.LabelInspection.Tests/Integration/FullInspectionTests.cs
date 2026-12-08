@@ -321,7 +321,7 @@ public sealed partial class FullInspectionTests
         var bounds = new PixelRect(0, 0, frame.Width, frame.Height);
         var symbols = new ZxingBarcodeDecoder().Decode(frame, bounds, default);
         Assert.AreEqual("DP12345", symbols.Single().Text);
-        using var backend = new OpenCvInspectionBackend(barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder());
+        using var backend = new OpenCvInspectionBackend(barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader());
         using var engine = new InspectionEngine(backend);
         var recipe = new InspectionRecipe(
             "barcode",
@@ -627,7 +627,7 @@ public sealed partial class FullInspectionTests
         }
 
         var frame = new PixelSnapshot(encoded.Width, encoded.Height, EImagePixelFormat.Gray8, pixels);
-        using var backend = new OpenCvInspectionBackend(barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder());
+        using var backend = new OpenCvInspectionBackend(barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader());
         using var engine = new InspectionEngine(backend);
         var request = TestRequests.FromSnapshot(
             frame,

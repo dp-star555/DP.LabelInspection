@@ -8,6 +8,7 @@
         <ProjectReference Include="../DP.LabelInspection.Adapter.Vision/DP.LabelInspection.Adapter.Vision.csproj" />
         <ProjectReference Include="../../../DP.Vision/src/DP.Vision.OpenCv/DP.Vision.OpenCv.csproj" />
         <ProjectReference Include="../../../DP.Vision/src/DP.Vision.PPOcr.Onnx/DP.Vision.PPOcr.Onnx.csproj" />
-        <ProjectReference Include="../../../DP.Vision/src/DP.Vision.Zxing/DP.Vision.Zxing.csproj" />
+        <ProjectReference Include="../../../DP.Vision/src/DP.Vision.Tools/DP.Vision.Tools.csproj" />
+        <ProjectReference Include="../../../DP.Vision/src/DP.Vision.Algorithms.Managed/DP.Vision.Algorithms.Managed.csproj" />
     </ItemGroup>
 </Project>

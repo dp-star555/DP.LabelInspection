@@ -283,11 +283,12 @@ internal static class Program
             }
 
             using (
-                var detectionTask = new DP.Vision.PPOcr.Onnx.PPOcrDetectionTask(
+                var detectionTask = new DP.Vision.PPOcr.Onnx.OnnxTextRegionDetector(
                     Path.Combine(
                         Path.GetDirectoryName(Path.GetFullPath(args[0]))!,
                         "ch_PP-OCRv4_det_infer.onnx"
-                    )
+                    ),
+                    new DP.Vision.OpenCv.OpenCvTextDetectionProcessor()
                 )
             )
             {
@@ -299,7 +300,7 @@ internal static class Program
                 using var discoveryBackend = new OpenCvInspectionBackend(
                     libraries: store,
                     recognizer: recognizer,
-                    barcode: new DP.Vision.Zxing.ZxingBarcodeDecoder()
+                    barcode: DP.LabelInspection.Runtime.LabelInspectionHost.CreateBarcodeReader()
                 );
                 using var discoveryEngine = new InspectionEngine(discoveryBackend);
                 using var discoverySource = Bridge.ToVision(frame);
@@ -317,9 +318,7 @@ internal static class Program
                 );
                 var discovery = discoveryEngine.Inspect(discoveryRequest);
                 using var discoveryPixels = Bridge.ToVision(frame);
-                var discoveryInput = PPOcrDetectionPreparer.Prepare(discoveryPixels, default);
-                var discoveryEvidence = detectionTask.Detect(discoveryInput, default);
-                int detected = DbTextRegionCandidates.Extract(discoveryEvidence, default).Count;
+                int detected = detectionTask.Detect(discoveryPixels, default).Count;
                 if (
                     detected < 1
                     || discovery.Verdict != EInspectionVerdict.Ng

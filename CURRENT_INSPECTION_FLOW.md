@@ -77,7 +77,7 @@ WinForms工作台“批量训练(B)”：载入多张良品图，每张图为若
 
 ## 工程边界
 
-不再保留四个旧算法工程或其程序集：`Barcode.Zxing / Ocr.Onnx / Vision.OpenCv / Vision.OnnxDetection`。标签业务装配集中到 `DP.LabelInspection.Runtime`；通用算法在 `DP.Vision.*`；PP-OCRv4 模型推理（检测与识别）在 `DP.Vision.PPOcr.Onnx`，DB候选提取在标签侧 `DP.LabelInspection.Runtime/Text/Detection`。旧命名空间已移除，没有类型转发，宿主必须更新引用。
+不再保留四个旧算法工程或其程序集：`Barcode.Zxing / Ocr.Onnx / Vision.OpenCv / Vision.OnnxDetection`。标签业务装配集中到 `DP.LabelInspection.Runtime`；通用算法在 `DP.Vision.*`；PP-OCRv4 模型推理（检测与识别）在 `DP.Vision.PPOcr.Onnx`，检测前后处理（DB候选提取）在 Vision 的 `opencv.text-detect-process`，标签侧不再保留副本。旧命名空间已移除，没有类型转发，宿主必须更新引用。
 
 ## 正式入口
 
@@ -127,7 +127,7 @@ WinForms工作台“批量训练(B)”：载入多张良品图，每张图为若
 
 ## 策略与资源
 
-- 中立接口在 `DP.Vision.Algorithms`，真实实现位于 `DP.Vision.OpenCv / Onnx / Zxing`。
+- 中立接口在 `DP.Vision.Algorithms`，真实实现位于 `DP.Vision.OpenCv / PPOcr.Onnx`，多码制读码由 `DP.Vision.Tools.BarcodeReaderSet` 组合。
 - `WithQualityAlgorithms(...)` 装配固定/空白策略，支持整段文字策略和匹配器；分割、单字比较、读码、QR与一维码质量仍可分别注入。
 - 算法选择由宿主代码装配；当前配方持久化数据/质量项目和参数，不包含任意插件加载器或通用模型选择UI。
 - 标签业务类型仍需与中立视觉证据转换，但不再为被删除的旧工程提供程序集/命名空间兼容。第三方后台必须实现 `IInspectionBackend.OpenSession`（逐ROI会话），因此都具有这里的前置读取/质量门控保证；不再有历史兼容通道。
