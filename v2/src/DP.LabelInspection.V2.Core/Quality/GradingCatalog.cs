@@ -42,6 +42,7 @@ public static class GradingCatalog
         new GradingEntry("字符", "笔画空洞率", "void_ratio", Text, g => g.TextVoidRatio, (g, v) => g.TextVoidRatio = v),
         new GradingEntry("字符", "杂点面积比", "spots", Text, g => g.TextSpotRatio, (g, v) => g.TextSpotRatio = v),
         new GradingEntry("字符", "识别置信度", "ocr_confidence", Text, g => g.TextConfidence, (g, v) => g.TextConfidence = v),
+        new GradingEntry("字符", "单字笔画偏差（逐字）", "char_stroke_deviation", Text, g => g.TextCharStroke, (g, v) => g.TextCharStroke = v),
         new GradingEntry("字符", "单字差异（字库）", "glyph_difference", Text, g => g.GlyphDifference, (g, v) => g.GlyphDifference = v),
         new GradingEntry("图形", "相关度 NCC", "correlation", Graphic, g => g.GraphicCorrelation, (g, v) => g.GraphicCorrelation = v),
         new GradingEntry("通用", "缺陷面积 / 允许面积", "", Array.Empty<EZoneKind>(), g => g.DefectAreaRatio, (g, v) => g.DefectAreaRatio = v),

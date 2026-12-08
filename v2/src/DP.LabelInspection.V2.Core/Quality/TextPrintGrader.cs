@@ -15,12 +15,21 @@ public sealed class TextPrintGrader
 {
     private readonly GradingProfile _p;
 
+    /// <summary>区域内至少这么多字才评单字笔画偏差。</summary>
+    public const int MinCharsForStroke = 5;
+
     public TextPrintGrader(GradingProfile? profile = null)
     {
         _p = profile ?? GradingProfile.Default;
     }
 
     public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings)
+    {
+        return Grade(image, lineRects, charConfidences, findings, null);
+    }
+
+    /// <summary><c>characters</c> 不为 null 时填入逐字测量值（位置、空洞、锐度、笔画偏差；等级由 <see cref="CharacterAnalyzer"/> 汇总）。</summary>
+    public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings, List<CharacterResult>? characters)
     {
         var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
         var contrasts = new List<double>();
@@ -29,10 +38,11 @@ public sealed class TextPrintGrader
         var voids = new List<(double ratio, ImageRect rect)>();
         var spots = new List<(double ratio, ImageRect rect)>();
         int charCount = 0;
+        var zoneChars = new List<(CharacterResult cr, double sw)>();
 
-        foreach (ImageRect lr in lineRects)
+        for (int lineIndex = 0; lineIndex < lineRects.Count; lineIndex++)
         {
-            ImageRect r = lr.ClampTo(image.Width, image.Height);
+            ImageRect r = lineRects[lineIndex].ClampTo(image.Width, image.Height);
             if (r.Width < 4 || r.Height < 4)
             {
                 continue;
@@ -118,7 +128,41 @@ public sealed class TextPrintGrader
                 }
 
                 double sw = n > 0 ? 4.0 * dtSum / n : 2;
-                voids.Add((VoidRatio(cm, sw), c.Bounds.Offset(r.X, r.Y)));
+                double voidRatio = VoidRatio(cm, sw);
+                voids.Add((voidRatio, c.Bounds.Offset(r.X, r.Y)));
+                if (characters != null)
+                {
+                    var cr = new CharacterResult
+                    {
+                        Line = lineIndex,
+                        Rect = c.Bounds.Offset(r.X, r.Y),
+                        VoidRatio = Math.Round(voidRatio, 4),
+                        Sharpness = edges > 0 ? Math.Round(edgeSum / edges / (4 * contrastPx), 3) : null,
+                    };
+                    zoneChars.Add((cr, sw));
+                }
+            }
+        }
+
+        // 单字笔画偏差：以全区域笔画宽度的 75 分位为基准（墨淡/断续的字往往成片出现，用中位数会把正常字误判为“偏粗”）。
+        // 字太少时基准不可靠，不给偏差。
+        if (characters != null && zoneChars.Count > 0)
+        {
+            double[] sws = zoneChars.Select(c => c.sw).OrderBy(v => v).ToArray();
+            double reference = sws[(int)Math.Floor(0.75 * (sws.Length - 1))];
+            foreach ((CharacterResult cr, double sw) in zoneChars)
+            {
+                cr.StrokeDeviation = zoneChars.Count >= MinCharsForStroke && reference > 0 ? Math.Round(sw / reference - 1, 3) : null;
+                cr.Index = characters.Count;
+                characters.Add(cr);
+            }
+        }
+
+        if (characters != null && charConfidences != null && charConfidences.Count == characters.Count)
+        {
+            for (int i = 0; i < characters.Count; i++)
+            {
+                characters[i].Confidence = Math.Round(charConfidences[i], 3);
             }
         }
 

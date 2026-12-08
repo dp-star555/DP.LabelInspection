@@ -25,6 +25,9 @@ public sealed class ZoneResult
 
     public QualityResult? Quality { get; set; }
 
+    /// <summary>文字区的逐字结果（做了打印质量评分时才有）。</summary>
+    public List<CharacterResult> Characters { get; set; } = new();
+
     public List<Finding> Findings { get; set; } = new();
 
     public EVerdict Verdict { get; set; }

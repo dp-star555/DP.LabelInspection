@@ -54,7 +54,8 @@ public static class RecipeValidator
                 v.Warnings.Add($"区域 {n} 类型为{z.Kind.ToDisplay()}，不支持识别，已忽略识别项目");
             }
 
-            bool expectedIsGlyphIdentity = !string.IsNullOrWhiteSpace(z.Options.GlyphLibraryId)
+            // 只有固定期望值、不识别时，期望值用作字符身份（逐字配对查粘连/断笔/漏印，有字库时逐字比对）。
+            bool expectedIsGlyphIdentity = (!string.IsNullOrWhiteSpace(z.Options.GlyphLibraryId) || (z.Kind == EZoneKind.Text && (z.Tasks & EZoneTasks.Grade) != 0))
                 && !string.IsNullOrEmpty(z.Content.Expected)
                 && string.IsNullOrEmpty(z.Content.Pattern) && z.Content.MinLength == 0 && z.Content.MaxLength == 0 && string.IsNullOrEmpty(z.Content.AllowedChars);
             if (!z.Content.IsEmpty && !recognize && !expectedIsGlyphIdentity)

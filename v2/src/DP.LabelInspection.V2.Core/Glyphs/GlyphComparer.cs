@@ -20,52 +20,87 @@ public sealed class GlyphComparer
         _p = profile ?? GradingProfile.Default;
     }
 
+    /// <summary>兼容入口：按行切字、配对后比对（不输出逐字结果）。</summary>
     public QualityMetric Compare(GrayImage image, IReadOnlyList<ImageRect> lines, IReadOnlyList<string> lineTexts, GlyphLibrary library, List<Finding> findings)
     {
-        var chars = new List<(ImageRect rect, GrayImage patch)>();
-        var ids = new List<string>();
-        bool perLine = lineTexts.Count == lines.Count;
-        for (int i = 0; i < lines.Count; i++)
+        if (lineTexts.Count != lines.Count)
         {
-            chars.AddRange(GlyphSegmenter.Segment(image, lines[i]));
+            findings.Add(new Finding("glyph_segmentation_mismatch", EVerdict.Fail, $"文字 {lineTexts.Count} 行与检测到的 {lines.Count} 行不一致，单字比对未完成"));
+            return new QualityMetric("glyph_difference", "单字比对", 0, 0) { Note = "比对未完成（行数不一致）" };
         }
 
-        foreach (string t in lineTexts)
+        List<LineLayout> layout = CharacterAligner.Build(image, lines, lineTexts, library);
+        foreach (LineLayout l in layout)
         {
-            ids.AddRange(GlyphSegmenter.TextElements(t));
+            foreach (AlignedUnit u in l.Units.Where(u => u.Op != EAlignOp.Match))
+            {
+                findings.Add(new Finding("glyph_segmentation_mismatch", EVerdict.Fail, "字符块与字符数不一致（粘连/断裂/多印/漏印）", u.Rect.IsEmpty ? null : u.Rect));
+            }
         }
 
-        if (chars.Count != ids.Count)
-        {
-            findings.Add(new Finding("glyph_segmentation_mismatch", EVerdict.Fail,
-                $"字符块 {chars.Count} 个与字符数 {ids.Count} 不一致，单字比对未完成（粘连/断裂/多印/漏印）"));
-            return new QualityMetric("glyph_difference", "单字比对", 0, 0) { Note = "比对未完成" + (perLine ? "" : "（行数不一致）") };
-        }
+        return Compare(layout, library, findings, null);
+    }
 
+    /// <summary>
+    /// 对配对成功（一字一块）的字逐个与字库比对。粘连、断笔、漏印、多印由调用方按配对结果处理，这里不重复报告。
+    /// <paramref name="perChar"/> 不为 null 时按块位置回填差异、缺墨/多墨比例与缺陷类型。
+    /// </summary>
+    public QualityMetric Compare(IReadOnlyList<LineLayout> layout, GlyphLibrary library, List<Finding> findings, Func<ImageRect, CharacterResult?>? perChar)
+    {
         double worst = 0;
         string worstChar = "";
+        int compared = 0;
         var missing = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < chars.Count; i++)
+        var decoded = new Dictionary<string, GrayImage>(StringComparer.Ordinal);
+        int index = 0;
+        foreach (LineLayout line in layout)
         {
-            GlyphReference? reference = library.Find(ids[i]);
-            if (reference == null)
+            foreach (AlignedUnit u in line.Units)
             {
-                missing.Add(ids[i]);
-                continue;
-            }
+                if (u.Op != EAlignOp.Match || u.Chars.Length != 1 || u.Blocks.Length != 1)
+                {
+                    index += u.Chars.Length;
+                    continue;
+                }
 
-            GrayImage refImg = ImageOps.DecodeReference(reference.Image);
-            double diff = Difference(chars[i].patch, refImg, out ImageRect defect);
-            if (diff > worst)
-            {
-                worst = diff;
-                worstChar = ids[i];
-            }
+                string id = line.Ids[u.Chars[0]];
+                int position = ++index;
+                GlyphReference? reference = library.Find(id);
+                if (reference == null)
+                {
+                    missing.Add(id);
+                    continue;
+                }
 
-            if (_p.GlyphDifference.Discrete(diff) <= 1)
-            {
-                ImageRect rect = chars[i].rect;
-                findings.Add(new Finding("glyph_defect", EVerdict.Fail, $"第 {i + 1} 字“{ids[i]}”与字库差异 {diff:P0}", rect));
+                if (!decoded.TryGetValue(id, out GrayImage? refImg))
+                {
+                    refImg = ImageOps.DecodeReference(reference.Image);
+                    decoded[id] = refImg;
+                }
+
+                (ImageRect rect, GrayImage patch) = line.Blocks[u.Blocks[0]];
+                GlyphMeasure gm = Measure(patch, refImg);
+                compared++;
+                if (gm.Difference > worst)
+                {
+                    worst = gm.Difference;
+                    worstChar = id;
+                }
+
+                ECharDefect kind = gm.Kind;
+                if (perChar?.Invoke(rect) is CharacterResult cr)
+                {
+                    cr.Char = id;
+                    cr.Difference = Math.Round(gm.Difference, 3);
+                    cr.MissingInk = Math.Round(gm.Missing, 3);
+                    cr.ExtraInk = Math.Round(gm.Extra, 3);
+                    cr.GlyphDefect = kind;
+                }
+
+                if (_p.GlyphDifference.Discrete(gm.Difference) <= 1)
+                {
+                    findings.Add(new Finding("glyph_defect", EVerdict.Fail, $"第 {position} 字“{id}”{CharacterResult.DefectText(kind)}：与字库差异 {gm.Difference:P0}（缺墨 {gm.Missing:P0}，多墨 {gm.Extra:P0}）", rect));
+                }
             }
         }
 
@@ -73,6 +108,11 @@ public sealed class GlyphComparer
         {
             findings.Add(new Finding("glyph_reference_missing", EVerdict.Fail, $"字库 {library.Name} r{library.Revision} 缺少字符：{string.Join(" ", missing)}"));
             return new QualityMetric("glyph_difference", "单字比对", Math.Round(worst, 3), 0) { Note = "字库缺字，比对未完成" };
+        }
+
+        if (compared == 0)
+        {
+            return new QualityMetric("glyph_difference", "单字比对", 0, 0) { Note = "没有可比对的字（全部粘连/断裂/漏印）" };
         }
 
         return new QualityMetric("glyph_difference", "单字差异(最差)", Math.Round(worst, 3), _p.GlyphDifference.Continuous(worst))
@@ -85,6 +125,34 @@ public sealed class GlyphComparer
     public static double Difference(GrayImage actual, GrayImage reference, out ImageRect worstBlob)
     {
         worstBlob = default;
+        return Measure(actual, reference).Difference;
+    }
+
+    /// <summary>单字与参考的比对结果：总差异、缺墨与多墨（都相对参考墨迹面积），以及据此判断的缺陷类型。</summary>
+    public readonly record struct GlyphMeasure(double Difference, double Missing, double Extra, int ActualParts, int ReferenceParts)
+    {
+        /// <summary>缺墨为主且比参考多出断口 → 断笔；缺墨为主 → 缺损；多墨为主 → 污点/多墨。</summary>
+        public ECharDefect Kind
+        {
+            get
+            {
+                if (Difference <= 0)
+                {
+                    return ECharDefect.None;
+                }
+
+                if (Missing >= Extra)
+                {
+                    return ActualParts > ReferenceParts ? ECharDefect.Broken : ECharDefect.MissingInk;
+                }
+
+                return ECharDefect.ExtraInk;
+            }
+        }
+    }
+
+    public static GlyphMeasure Measure(GrayImage actual, GrayImage reference)
+    {
         GrayImage scaled = actual.Width == reference.Width && actual.Height == reference.Height ? actual : actual.Resize(reference.Width, reference.Height);
         int t = Thresholding.Otsu(Thresholding.Histogram(reference));
         BinaryMask refInk = Thresholding.Global(reference, t);
@@ -94,12 +162,15 @@ public sealed class GlyphComparer
 
         // 在 ±2px 内取差异最小的对齐（扩边后平移）。
         int pad = 2;
-        double best = double.MaxValue;
+        int best = int.MaxValue;
+        int bestMissing = 0;
+        int bestExtra = 0;
         for (int dy = -pad; dy <= pad; dy++)
         {
             for (int dx = -pad; dx <= pad; dx++)
             {
-                int bad = 0;
+                int miss = 0;
+                int extra = 0;
                 for (int y = 0; y < reference.Height; y++)
                 {
                     for (int x = 0; x < reference.Width; x++)
@@ -108,18 +179,37 @@ public sealed class GlyphComparer
                         int sy = y + dy;
                         bool act = sx >= 0 && sy >= 0 && sx < scaled.Width && sy < scaled.Height && scaled[sx, sy] <= t;
                         int i = y * reference.Width + x;
-                        if ((refCore.Data[i] && !act) || (act && !refHalo.Data[i]))
+                        if (refCore.Data[i] && !act)
                         {
-                            bad++;
+                            miss++;
+                        }
+                        else if (act && !refHalo.Data[i])
+                        {
+                            extra++;
                         }
                     }
                 }
 
-                best = Math.Min(best, bad);
+                if (miss + extra < best)
+                {
+                    best = miss + extra;
+                    bestMissing = miss;
+                    bestExtra = extra;
+                }
             }
         }
 
-        return best / refCount;
+        int refParts = Parts(refInk);
+        int actParts = Parts(Thresholding.Global(scaled, t));
+        return new GlyphMeasure((double)best / refCount, (double)bestMissing / refCount, (double)bestExtra / refCount, actParts, refParts);
+    }
+
+    /// <summary>墨迹连通块数（忽略小于墨迹 2% 的碎点）。</summary>
+    private static int Parts(BinaryMask ink)
+    {
+        List<Blob> blobs = ConnectedComponents.Find(ink, 1);
+        int total = blobs.Sum(b => b.Area);
+        return blobs.Count(b => b.Area >= Math.Max(2, total * 0.02));
     }
 
     /// <summary>从良品图采集单字参考：按行切字，与给定文字（不含空白）按顺序配对；数量不一致时抛出异常。</summary>

@@ -168,26 +168,31 @@ internal sealed class ZoneProcessor
         if ((tasks & EZoneTasks.Grade) != 0)
         {
             ct.ThrowIfCancellationRequested();
-            result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings);
-            if (!string.IsNullOrWhiteSpace(zone.Options.GlyphLibraryId))
-            {
-                CompareGlyphs(image, zone, rect, lines, result);
-            }
+            result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings, result.Characters);
+            AnalyzeCharacters(image, zone, rect, lines, charConf, result);
         }
     }
 
-    private void CompareGlyphs(GrayImage image, Zone zone, ImageRect rect, List<ImageRect> lines, ZoneResult result)
+    /// <summary>
+    /// 逐字分析：确定字符身份后做块-字配对（粘连/断笔/漏印/多印），有字库时逐字比对，最后给每个字定等级。
+    /// 身份优先用可靠的识别结果，否则用固定期望值；两者都没有时只输出逐字测量值。
+    /// </summary>
+    private void AnalyzeCharacters(GrayImage image, Zone zone, ImageRect rect, List<ImageRect> lines, List<double>? charConf, ZoneResult result)
     {
-        string id = zone.Options.GlyphLibraryId!;
-        GlyphLibrary? library = _engines.GlyphLibraries?.Get(id, zone.Options.GlyphLibraryRevision);
-        if (library == null)
+        var analyzer = new CharacterAnalyzer(_grading);
+        bool useLibrary = !string.IsNullOrWhiteSpace(zone.Options.GlyphLibraryId);
+        GlyphLibrary? library = null;
+        if (useLibrary)
         {
-            result.Add(new Finding("glyph_library_missing", EVerdict.Error, $"字库 {id} r{zone.Options.GlyphLibraryRevision} 不存在或未加载", rect));
-            return;
+            library = _engines.GlyphLibraries?.Get(zone.Options.GlyphLibraryId!, zone.Options.GlyphLibraryRevision);
+            if (library == null)
+            {
+                result.Add(new Finding("glyph_library_missing", EVerdict.Error, $"字库 {zone.Options.GlyphLibraryId} r{zone.Options.GlyphLibraryRevision} 不存在或未加载", rect));
+            }
         }
 
-        // 字符身份：优先用识别结果（且只在识别可靠时），否则退回固定期望值。
         List<string>? texts = null;
+        bool fromExpected = false;
         if (result.Recognition != null && result.Recognition.Reliable && result.Recognition.Lines.Count == lines.Count)
         {
             texts = result.Recognition.Lines.Select(l => l.Text).ToList();
@@ -195,16 +200,48 @@ internal sealed class ZoneProcessor
         else if (!string.IsNullOrEmpty(zone.Content.Expected))
         {
             texts = zone.Content.Expected.Replace("\r", "").Split('\n').ToList();
+            fromExpected = true;
         }
 
         if (texts == null)
         {
-            result.Add(new Finding("glyph_identity_unknown", EVerdict.Review, "无可靠识别结果也无固定期望值，无法确定字符身份，跳过单字比对", rect));
+            if (library != null)
+            {
+                result.Add(new Finding("glyph_identity_unknown", EVerdict.Review, "无可靠识别结果也无固定期望值，无法确定字符身份，跳过单字比对", rect));
+            }
+
+            result.Quality!.Metrics.Add(new QualityMetric("char_structure", "粘连/断笔/漏印", 0, 0, "处", applicable: false) { Note = "没有字符身份（识别结果或固定期望值），未检查" });
+            analyzer.Grade(result.Characters);
             return;
         }
 
-        QualityMetric metric = new GlyphComparer(_grading).Compare(image, lines, texts, library, result.Findings);
-        result.Quality!.AddAndRecompute(metric);
+        if (texts.Count != lines.Count)
+        {
+            string msg = $"期望文字 {texts.Count} 行，检测到 {lines.Count} 行";
+            result.Add(new Finding(library != null ? "glyph_segmentation_mismatch" : "text_line_mismatch", library != null ? EVerdict.Fail : EVerdict.Review, msg + "，逐字检查未完成", rect));
+            result.Quality!.Metrics.Add(new QualityMetric("char_structure", "粘连/断笔/漏印", 0, 0, "处", applicable: false) { Note = msg });
+            analyzer.Grade(result.Characters);
+            return;
+        }
+
+        List<LineLayout> layout = CharacterAligner.Build(image, lines, texts, library);
+        int total = texts.Sum(t => GlyphSegmenter.TextElements(t).Count);
+        IReadOnlyList<double>? conf = charConf != null && charConf.Count == total && !fromExpected ? charConf : null;
+        EVerdict structure = fromExpected ? _policy.CharacterStructure : EVerdict.Review;
+        int defects = analyzer.ApplyLayout(layout, result.Characters, conf, structure, result.Findings);
+        result.Quality!.AddAndRecompute(new QualityMetric("char_structure", "粘连/断笔/漏印", defects, defects == 0 ? 4 : 0, "处")
+        {
+            Note = fromExpected ? "按固定期望值配对" : "按识别结果配对",
+        });
+
+        if (library != null)
+        {
+            var map = result.Characters.ToLookup(c => c.Rect);
+            QualityMetric metric = new GlyphComparer(_grading).Compare(layout, library, result.Findings, r => map[r].FirstOrDefault());
+            result.Quality!.AddAndRecompute(metric);
+        }
+
+        analyzer.Grade(result.Characters);
     }
 
     private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, IReadOnlyList<ImageRect> neighbors, CancellationToken ct)

@@ -14,6 +14,9 @@ public sealed class InspectionPolicy
     /// <summary>成像条件差（对比度/清晰度不足）。</summary>
     public EVerdict PoorImage { get; set; } = EVerdict.Review;
 
+    /// <summary>字符粘连/断笔/漏印（字符身份来自固定期望值时；来自识别结果时识别本身可能有误，一律复核）。</summary>
+    public EVerdict CharacterStructure { get; set; } = EVerdict.Fail;
+
     /// <summary>单区域超时（毫秒），0 不限。</summary>
     public int ZoneTimeoutMs { get; set; } = 5000;
 
