@@ -30,6 +30,9 @@ public sealed class LabelNodeConfig
     /// <summary>作者备注。</summary>
     public string? Note { get; set; }
 
+    /// <summary>复核项收集：判“复核”（可选也含 NG）的图像与报告写到现场目录，之后在 Studio 里逐条确认，作为样本库。</summary>
+    public ReviewCaptureSettings ReviewCapture { get; set; } = new();
+
     public string Serialize()
     {
         return JsonSerializer.Serialize(this, JsonOptions.Default);
@@ -92,6 +95,11 @@ public sealed class LabelNodeConfig
             }
         }
 
+        if (ReviewCapture.Enabled && string.IsNullOrWhiteSpace(ReviewCapture.Directory))
+        {
+            errors.Add("已开启复核项收集，但没有指定目录");
+        }
+
         foreach (IGrouping<(ENodeResourceKind, string, int), NodeResource> dup in Resources.GroupBy(r => (r.Kind, r.Location, r.Revision)).Where(g => g.Count() > 1))
         {
             errors.Add($"资源重复：{dup.First()}");
@@ -114,4 +122,18 @@ public sealed class LabelNodeConfig
     {
         return Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
     }
+}
+
+/// <summary>节点的复核项收集设置。目录是现场路径，不属于配置包的固定资源（不参与摘要核对的文件内容）。</summary>
+public sealed class ReviewCaptureSettings
+{
+    public bool Enabled { get; set; }
+
+    public string Directory { get; set; } = "";
+
+    /// <summary>除了“复核”，判 NG 的也收（便于发现误判）。</summary>
+    public bool IncludeFail { get; set; }
+
+    /// <summary>待复核项上限，满了不再收。</summary>
+    public int MaxPending { get; set; } = 2000;
 }

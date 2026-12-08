@@ -26,4 +26,7 @@ public enum EZoneKind
 
     /// <summary>忽略区，不检测，也不参与自动分区与杂墨检查。</summary>
     Ignore = 7,
+
+    /// <summary>颜色检查：区域内的油墨（或整块）颜色与参考色比较，需要彩色图像。可与其他区域重叠。</summary>
+    Color = 8,
 }

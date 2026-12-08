@@ -3,17 +3,19 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using DP.LabelInspection.V2.Wpf.Controls.Mvvm;
+using DP.LabelInspection.V2.Studio.Wizard;
 using DP.LabelInspection.V2.Wpf.Workbench.ViewModels;
 
 namespace DP.LabelInspection.V2.Studio;
 
-/// <summary>主窗口：四个页面共用一份工作台配方（节点页有自己的副本），页面之间用导航切换，不关闭不重建。</summary>
+/// <summary>主窗口：五个页面共用一份工作台配方（节点页有自己的副本），页面之间用导航切换，不关闭不重建。</summary>
 public sealed class ShellViewModel : ObservableObject, IDisposable
 {
     public const string WorkbenchPage = "workbench";
     public const string GlyphsPage = "glyphs";
     public const string TrainingPage = "training";
     public const string NodePage = "node";
+    public const string ReviewPage = "review";
 
     private readonly StudioHost _host;
     private string _page = WorkbenchPage;
@@ -25,12 +27,21 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Glyphs = new GlyphStudioViewModel(Session);
         Training = new ReferenceTrainingViewModel(Session);
         Node = new NodeEditorViewModel(_host, Session);
+        Review = new ReviewViewModel(Session);
+        WizardCommand = new RelayCommand(OpenWizard, () => !Session.IsBusy);
 
         NavigateCommand = new RelayCommand(p => Navigate(p as string ?? WorkbenchPage));
         Session.NavigateRequested += (_, page) => Navigate(page);
         Node.Session.NavigateRequested += (_, page) => NavigateFromNode(page);
         Session.PropertyChanged += OnSessionChanged;
         Node.Session.PropertyChanged += OnSessionChanged;
+        Review.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReviewViewModel.PendingCount))
+            {
+                Raise(nameof(PendingReviews));
+            }
+        };
     }
 
     public EditorSession Session { get; }
@@ -41,6 +52,14 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     public NodeEditorViewModel Node { get; }
 
+    public ReviewViewModel Review { get; }
+
+    /// <summary>新建配方向导（独立软件专有）。</summary>
+    public ICommand WizardCommand { get; }
+
+    /// <summary>由主窗口提供：显示向导窗口（模态）。</summary>
+    public Func<RecipeWizardViewModel, bool?>? ShowWizard { get; set; }
+
     public ICommand NavigateCommand { get; }
 
     public string Page
@@ -50,7 +69,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             if (Set(ref _page, value))
             {
-                RaiseMany(nameof(IsWorkbench), nameof(IsGlyphs), nameof(IsTraining), nameof(IsNode), nameof(Status), nameof(IsBusy), nameof(ShowsWorkbenchRecipe));
+                RaiseMany(nameof(IsWorkbench), nameof(IsGlyphs), nameof(IsTraining), nameof(IsNode), nameof(IsReview), nameof(Status), nameof(IsBusy), nameof(ShowsWorkbenchRecipe));
             }
         }
     }
@@ -77,6 +96,17 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     {
         get { return _page == NodePage; }
         set { if (value) Navigate(NodePage); }
+    }
+
+    public bool IsReview
+    {
+        get { return _page == ReviewPage; }
+        set { if (value) Navigate(ReviewPage); }
+    }
+
+    public int PendingReviews
+    {
+        get { return Review.PendingCount; }
     }
 
     /// <summary>工作台、字库、良品页编辑的是工作台配方；节点页编辑节点自己的副本。</summary>
@@ -135,6 +165,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case NodePage:
                 Node.Activate();
                 break;
+            case ReviewPage:
+                break;
             default:
                 page = WorkbenchPage;
                 break;
@@ -154,6 +186,20 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             && Node.ExportToWorkbench())
         {
             Navigate(page);
+        }
+    }
+
+    private void OpenWizard()
+    {
+        if (ShowWizard == null)
+        {
+            return;
+        }
+
+        var vm = new RecipeWizardViewModel(Session);
+        if (ShowWizard(vm) == true)
+        {
+            Navigate(WorkbenchPage);
         }
     }
 

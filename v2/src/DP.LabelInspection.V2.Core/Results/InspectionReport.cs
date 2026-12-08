@@ -48,6 +48,11 @@ public sealed class InspectionReport
     /// <summary>纸面灰度（用于反射率归一化）；null 表示未归一化。</summary>
     public double? PaperGray { get; set; }
 
+    /// <summary>做了几何矫正时：方式与原图中的标签四角（左上、右上、右下、左下，x,y 交替）。报告中的坐标都在矫正后的图上。</summary>
+    public string? Rectification { get; set; }
+
+    public double[]? RectifyCorners { get; set; }
+
     public List<ZoneResult> Zones { get; set; } = new();
 
     public List<BindingResult> Bindings { get; set; } = new();

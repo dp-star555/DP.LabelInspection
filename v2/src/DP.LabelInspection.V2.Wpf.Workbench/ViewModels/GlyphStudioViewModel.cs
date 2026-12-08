@@ -510,7 +510,8 @@ public sealed class GlyphStudioViewModel : ObservableObject
             return;
         }
 
-        List<(string, GrayImage)> loaded = await Task.Run(() => files.Select(f => (Path.GetFileName(f), BitmapIO.LoadGray(f))).ToList());
+        Func<string, GrayImage> load = _session.CreateRecipeLoader();
+        List<(string, GrayImage)> loaded = await Task.Run(() => files.Select(f => (Path.GetFileName(f), load(f))).ToList());
         _sampleImages.AddRange(loaded);
         await AnalyzeAsync();
     }
@@ -855,9 +856,10 @@ public sealed class GlyphStudioViewModel : ObservableObject
         ITextRecognizer? recognizer = _source.Value == EIdentitySource.Recognition ? _session.Host.CreateEngines().TextRecognizer : null;
         GlyphDraft draft = _draft;
         GradeThresholds t = Thresholds;
+        Func<string, GrayImage> load = _session.CreateRecipeLoader();
         (IReadOnlyList<(string Char, double Difference, ImageRect Rect)> rows, string msg) = await Task.Run(() =>
         {
-            GrayImage img = BitmapIO.LoadGray(path);
+            GrayImage img = load(path);
             string? text = IdentityText(img, zone, recognizer);
             GlyphSample s = GlyphSample.Analyze(img, zone.Model.Rect, zone.MultiLine, text, Path.GetFileName(path));
             IReadOnlyList<(string, double, ImageRect)> r = draft.Compare(s, out string m);

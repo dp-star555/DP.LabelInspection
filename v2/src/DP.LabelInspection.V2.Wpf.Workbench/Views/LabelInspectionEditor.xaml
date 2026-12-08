@@ -241,7 +241,33 @@
                                             </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
-                                    <GroupBox Header="空白区 / 图形" Style="{StaticResource Section}">
+                                    <GroupBox Header="颜色" Style="{StaticResource Section}" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,2">
+                                                <Border DockPanel.Dock="Left" Width="40" Height="40" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Brush.Border}" Margin="0,0,10,0">
+                                                    <Border.Background>
+                                                        <SolidColorBrush Color="{Binding ColorSwatch}" />
+                                                    </Border.Background>
+                                                </Border>
+                                                <TextBlock Text="{Binding ColorReferenceText}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,2">
+                                                <TextBlock Text="允许色差 ΔE" Style="{StaticResource FieldLabel}" />
+                                                <TextBox Text="{Binding MaxDeltaE}" Width="60" HorizontalAlignment="Left" ToolTip="CIEDE2000 色差上限。肉眼刚能分辨约 2，同批印刷波动一般 3～6" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="覆盖率下限" Style="{StaticResource FieldLabel}" />
+                                                <TextBox Text="{Binding MinCoverageRatio}" Width="60" HorizontalAlignment="Left" ToolTip="有色面积不低于参考的这个比例（0～1），用于发现漏印、色块变小" />
+                                            </DockPanel>
+                                            <CheckBox Content="只看彩色印刷（忽略纸面）" IsChecked="{Binding ColorInkOnly}" Margin="0,4,0,0" ToolTip="关闭后测量整块区域的平均颜色（区域整体是色块时用）" />
+                                            <CheckBox Content="按纸面白做白平衡" IsChecked="{Binding ColorWhiteBalance}" ToolTip="消除光源色温、曝光变化；纸面本身是彩色时关闭" />
+                                            <Button Content="采集参考颜色" Command="{Binding DataContext.CaptureColorCommand, ElementName=Root}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                    ToolTip="以当前图上该区域的颜色为参考（请确认当前是良品）" />
+                                            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding DataContext.ColorStatus, ElementName=Root}" />
+                                            <TextBlock Style="{StaticResource Caption}" Text="颜色区可与其他区域重叠：框住要核对颜色的色块或彩色字即可，读码、识字照常由其他区域负责。" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="空白区 / 图形" Style="{StaticResource Section}" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                         <StackPanel>
                                             <DockPanel Margin="0,2" Visibility="{Binding IsBlank, Converter={StaticResource BoolToVis}}">
                                                 <TextBlock Text="允许污点面积" Style="{StaticResource FieldLabel}" />
@@ -352,6 +378,35 @@
                                     <TextBlock Style="{StaticResource Caption}" Text="噪声、反光、低对比等成像问题单独归为“成像”，提示调相机与光源，不算印刷 NG。" />
                                 </StackPanel>
                             </GroupBox>
+                            <GroupBox Header="几何矫正（可选）" Style="{StaticResource Section}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock Text="矫正方式" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox ItemsSource="{Binding RectifyModeOptions}" SelectedItem="{Binding SelectedRectifyMode}" DisplayMemberPath="Label" Width="110" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <StackPanel Visibility="{Binding IsCylinder, Converter={StaticResource BoolToVis}}">
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock Text="圆柱轴向" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox ItemsSource="{Binding AxisOptions}" SelectedItem="{Binding SelectedAxis}" DisplayMemberPath="Label" Width="150" HorizontalAlignment="Left" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock Text="圆柱半径 px" Style="{StaticResource FieldLabel}" />
+                                            <TextBox Text="{Binding CylinderRadius, UpdateSourceTrigger=LostFocus}" Width="70" HorizontalAlignment="Left" ToolTip="原图像素，约为图中瓶身宽度的一半；0 = 按标签宽度估计" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <DockPanel Margin="0,2" Visibility="{Binding IsRectifyOn, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="四周边距 px" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding RectifyMargin, UpdateSourceTrigger=LostFocus}" Width="60" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,4,0,0" Visibility="{Binding IsRectifyOn, Converter={StaticResource BoolToVis}}">
+                                        <Button DockPanel.Dock="Right" Content="按当前图固定尺寸" Command="{Binding FixRectifyOutputCommand}" />
+                                        <TextBlock Text="{Binding RectifyOutputText}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="{Binding GeometryText}" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                               Text="斜拍用“透视”，瓶子/管子上的标签用“柱面”。开启后先矫正再检测，区域画在矫正后的图上；默认不矫正。" />
+                                </StackPanel>
+                            </GroupBox>
                             <GroupBox Header="判定与超时" Style="{StaticResource Section}">
                                 <StackPanel>
                                     <DockPanel Margin="0,2">
@@ -379,6 +434,15 @@
                                     <TextBlock Text="{Binding LabelModelText, StringFormat=整标良品模型：{0}}" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding CalibrationText, StringFormat=反射率：{0}}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                     <Button Content="良品模型 · 标定 · 评级…" Command="{Binding NavigateCommand}" CommandParameter="training" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="复核队列" Style="{StaticResource Section}" Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <CheckBox Content="判“复核”的图自动进入复核队列" IsChecked="{Binding AutoQueueReview}" />
+                                    <CheckBox Content="NG 也进入（核对误判）" IsChecked="{Binding QueueFailToo}" />
+                                    <Button Content="打开复核…" Command="{Binding NavigateCommand}" CommandParameter="review" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Text="人工确认过的样本组成样本库：改配方或阈值后一键回归，看有没有误判、漏判。" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>

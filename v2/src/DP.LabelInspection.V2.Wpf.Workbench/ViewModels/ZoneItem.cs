@@ -56,7 +56,7 @@ public sealed class ZoneItem : ObservableObject, IEditableRegion
         set
         {
             Update(() => Model.Kind = value);
-            RaiseMany(nameof(Label), nameof(KindText), nameof(Tone), nameof(IsText), nameof(IsCode), nameof(IsBlank), nameof(IsGraphic));
+            RaiseMany(nameof(Label), nameof(KindText), nameof(Tone), nameof(IsText), nameof(IsCode), nameof(IsBlank), nameof(IsGraphic), nameof(IsColor));
         }
     }
 
@@ -78,6 +78,101 @@ public sealed class ZoneItem : ObservableObject, IEditableRegion
     public bool IsGraphic
     {
         get { return Model.Kind == EZoneKind.Graphic; }
+    }
+
+    public bool IsColor
+    {
+        get { return Model.Kind == EZoneKind.Color; }
+    }
+
+    // ---------------- 颜色区 ----------------
+
+    public double MaxDeltaE
+    {
+        get { return Model.Options.Color.MaxDeltaE; }
+        set { Update(() => Model.Options.Color.MaxDeltaE = Math.Clamp(value, 0.5, 50)); }
+    }
+
+    public double MinCoverageRatio
+    {
+        get { return Model.Options.Color.MinCoverageRatio; }
+        set { Update(() => Model.Options.Color.MinCoverageRatio = Math.Clamp(value, 0, 1)); }
+    }
+
+    public bool ColorInkOnly
+    {
+        get { return Model.Options.Color.Target == Quality.EColorTarget.Ink; }
+        set { Update(() => Model.Options.Color.Target = value ? Quality.EColorTarget.Ink : Quality.EColorTarget.Whole); }
+    }
+
+    public bool ColorWhiteBalance
+    {
+        get { return Model.Options.Color.WhiteBalance; }
+        set { Update(() => Model.Options.Color.WhiteBalance = value); }
+    }
+
+    public bool HasColorReference
+    {
+        get { return Model.Options.Color.HasReference; }
+    }
+
+    public string ColorReferenceText
+    {
+        get
+        {
+            Quality.ColorCheckOptions c = Model.Options.Color;
+            return !c.HasReference ? "未采集参考颜色" : $"参考 {c.Reference}" + (c.ReferenceCoverage > 0 ? $" · 面积 {c.ReferenceCoverage:P0}" : "");
+        }
+    }
+
+    /// <summary>参考颜色的显示色（Lab → sRGB 近似）。</summary>
+    public System.Windows.Media.Color ColorSwatch
+    {
+        get
+        {
+            Quality.ColorCheckOptions c = Model.Options.Color;
+            if (!c.HasReference)
+            {
+                return System.Windows.Media.Colors.Transparent;
+            }
+
+            (byte r, byte g, byte b) = LabToSrgb(c.Reference);
+            return System.Windows.Media.Color.FromRgb(r, g, b);
+        }
+    }
+
+    public void SetColorReference(LabColor color, double coverage)
+    {
+        Quality.ColorCheckOptions c = Model.Options.Color;
+        c.HasReference = true;
+        c.ReferenceL = Math.Round(color.L, 2);
+        c.ReferenceA = Math.Round(color.A, 2);
+        c.ReferenceB = Math.Round(color.B, 2);
+        c.ReferenceCoverage = Math.Round(coverage, 4);
+        RaiseMany(nameof(HasColorReference), nameof(ColorReferenceText), nameof(ColorSwatch));
+        OnEdited();
+    }
+
+    private static (byte, byte, byte) LabToSrgb(LabColor lab)
+    {
+        double fy = (lab.L + 16) / 116;
+        double fx = fy + lab.A / 500;
+        double fz = fy - lab.B / 200;
+        static double Inv(double t) => t * t * t > 216.0 / 24389 ? t * t * t : (116 * t - 16) / (24389.0 / 27);
+        double x = 0.95047 * Inv(fx);
+        double y = lab.L > 8 ? Math.Pow(fy, 3) : lab.L / (24389.0 / 27);
+        double z = 1.08883 * Inv(fz);
+        double r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z;
+        double g = -0.9692660 * x + 1.8760108 * y + 0.0415560 * z;
+        double b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
+        static byte Gamma(double c)
+        {
+            c = Math.Clamp(c, 0, 1);
+            double v = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055;
+            return (byte)Math.Round(v * 255);
+        }
+
+        return (Gamma(r), Gamma(g), Gamma(b));
     }
 
     public double X
@@ -265,6 +360,7 @@ public sealed class ZoneItem : ObservableObject, IEditableRegion
                 EZoneKind.Ignore => Tone.Neutral,
                 EZoneKind.Blank => Tone.Imaging,
                 EZoneKind.Graphic => Tone.Error,
+                EZoneKind.Color => Tone.Review,
                 _ => Tone.Accent,
             };
         }

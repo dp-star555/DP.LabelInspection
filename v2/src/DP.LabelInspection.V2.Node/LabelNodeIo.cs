@@ -10,14 +10,18 @@ namespace DP.LabelInspection.V2.Node;
 /// <summary>节点一次运行的输入。</summary>
 public sealed class LabelNodeInputs
 {
-    public LabelNodeInputs(GrayImage image, JobData? jobData = null, string? cycleId = null)
+    public LabelNodeInputs(GrayImage image, JobData? jobData = null, string? cycleId = null, ColorImage? color = null)
     {
         Image = image ?? throw new ArgumentNullException(nameof(image));
         JobData = jobData;
         CycleId = cycleId;
+        Color = color;
     }
 
     public GrayImage Image { get; }
+
+    /// <summary>彩色原图（可空，只有颜色区需要）：与 <see cref="Image"/> 同尺寸。</summary>
+    public ColorImage? Color { get; }
 
     public JobData? JobData { get; }
 

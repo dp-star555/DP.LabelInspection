@@ -32,6 +32,12 @@ internal sealed class ZoneProcessor
         _grading = grading ?? GradingProfile.Default;
     }
 
+    /// <summary>彩色图（颜色区用，可空）。</summary>
+    public ColorImage? Color { get; init; }
+
+    /// <summary>纸面白（颜色区白平衡用，可空）。</summary>
+    public (double R, double G, double B)? PaperWhite { get; init; }
+
     public ZoneResult Process(GrayImage image, Zone zone, BarcodeReading? cached, CancellationToken ct, IReadOnlyList<ImageRect>? neighbors = null)
     {
         var result = new ZoneResult
@@ -91,6 +97,10 @@ internal sealed class ZoneProcessor
             case EZoneKind.Blank:
                 result.Quality = new BlankAreaGrader(_grading).Grade(image, rect, zone.Options.MaxSpotArea, result.Findings);
                 break;
+            case EZoneKind.Color:
+                result.Quality = new ColorChecker(_grading).Grade(Color, rect, zone.Options.Color, PaperWhite, result.Findings);
+                result.ComputeVerdict();
+                return result;
             case EZoneKind.Graphic:
                 if ((tasks & EZoneTasks.Grade) != 0)
                 {

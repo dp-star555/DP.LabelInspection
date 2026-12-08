@@ -79,6 +79,19 @@ public static class RecipeValidator
                 v.Warnings.Add($"图形区 {n} 未采集参考图，只能评估对比度，无法检测缺墨/多墨");
             }
 
+            if (z.Kind == EZoneKind.Color)
+            {
+                if (!z.Options.Color.HasReference)
+                {
+                    v.Warnings.Add($"颜色区 {n} 未采集参考颜色，检测时会报错");
+                }
+
+                if (z.Options.Color.MaxDeltaE <= 0)
+                {
+                    v.Errors.Add($"颜色区 {n} 的允许色差必须大于 0");
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(z.Options.GlyphLibraryId))
             {
                 if (z.Kind != EZoneKind.Text && z.Kind != EZoneKind.Auto)
@@ -124,6 +137,25 @@ public static class RecipeValidator
             }
         }
 
+        RectifySettings rs = recipe.Rectify;
+        if (rs.Mode != ERectifyMode.None)
+        {
+            if (rs.OutputWidth < 0 || rs.OutputHeight < 0 || rs.Margin < 0 || rs.CylinderRadius < 0)
+            {
+                v.Errors.Add("几何矫正参数不能为负数");
+            }
+
+            if (recipe.ImageWidth > 0 && rs.OutputWidth > 0 && (recipe.ImageWidth != rs.OutputWidth || recipe.ImageHeight != rs.OutputHeight))
+            {
+                v.Errors.Add($"几何矫正输出 {rs.OutputWidth}x{rs.OutputHeight} 与配方图像尺寸 {recipe.ImageWidth}x{recipe.ImageHeight} 不一致（改了矫正参数后需要重新按当前图确定尺寸）");
+            }
+
+            if (recipe.ZoningMode != EZoningMode.Auto && (rs.OutputWidth == 0 || rs.OutputHeight == 0))
+            {
+                v.Warnings.Add("几何矫正未固定输出尺寸：每张图矫正后尺寸可能不同，人工区域会错位");
+            }
+        }
+
         if (recipe.ZoningMode == EZoningMode.Auto && recipe.Zones.Any(z => z.Kind != EZoneKind.Ignore))
         {
             v.Warnings.Add("自动分区模式下人工区域只有“忽略区”生效；需要人工区与自动区并存请使用混合模式");
@@ -135,7 +167,8 @@ public static class RecipeValidator
             {
                 Zone a = recipe.Zones[i];
                 Zone b = recipe.Zones[j];
-                if (a.Kind == EZoneKind.Ignore || b.Kind == EZoneKind.Ignore)
+                // 忽略区不参与；颜色区只是“测量颜色”，可以叠在任何内容上。
+                if (a.Kind is EZoneKind.Ignore or EZoneKind.Color || b.Kind is EZoneKind.Ignore or EZoneKind.Color)
                 {
                     continue;
                 }

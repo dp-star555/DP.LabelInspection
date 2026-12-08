@@ -36,6 +36,7 @@ public static class EZoneKindExtensions
             EZoneKind.Graphic => "图形",
             EZoneKind.Blank => "空白",
             EZoneKind.Ignore => "忽略",
+            EZoneKind.Color => "颜色",
             _ => kind.ToString(),
         };
     }

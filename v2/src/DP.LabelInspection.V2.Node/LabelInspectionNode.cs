@@ -8,6 +8,7 @@ using DP.LabelInspection.V2.Inspection;
 using DP.LabelInspection.V2.Persistence;
 using DP.LabelInspection.V2.Recipes;
 using DP.LabelInspection.V2.Results;
+using DP.LabelInspection.V2.Review;
 
 namespace DP.LabelInspection.V2.Node;
 
@@ -32,6 +33,7 @@ public sealed class LabelInspectionNode : IDisposable
     private LabelInspector? _inspector;
     private InspectionRecipe? _recipe;
     private string _digest = "";
+    private ReviewCaptureSettings? _review;
     private bool _disposed;
 
     public LabelInspectionNode(INodeEngineFactory engines, IResourceResolver resolver)
@@ -104,6 +106,7 @@ public sealed class LabelInspectionNode : IDisposable
         // 运行期使用配方快照，配置页之后的修改不影响已准备好的节点。
         _recipe = RecipeStore.Deserialize(RecipeStore.Serialize(config.Recipe));
         _digest = config.ComputeDigest();
+        _review = config.ReviewCapture;
         return status;
     }
 
@@ -115,14 +118,41 @@ public sealed class LabelInspectionNode : IDisposable
             throw new NodeFaultException("not_prepared", "节点尚未准备（Prepare 未成功）");
         }
 
-        InspectionReport report = await _inspector.InspectAsync(new InspectionRequest(inputs.Image, _recipe, inputs.JobData), cancellationToken).ConfigureAwait(false);
+        InspectionReport report = await _inspector.InspectAsync(new InspectionRequest(inputs.Image, _recipe, inputs.JobData) { Color = inputs.Color }, cancellationToken).ConfigureAwait(false);
         if (inputs.CycleId != null && report.JobId == null)
         {
             report.JobId = inputs.CycleId;
         }
 
+        CaptureForReview(inputs, report);
         return LabelNodeOutputs.From(report, _digest, inputs.CycleId);
     }
+
+    /// <summary>
+    /// 复核项收集：尽力而为，写失败（磁盘满、无权限）不影响本次判定，只记在 <see cref="LastCaptureError"/>。
+    /// </summary>
+    private void CaptureForReview(LabelNodeInputs inputs, InspectionReport report)
+    {
+        ReviewCaptureSettings rc = _review ?? new ReviewCaptureSettings();
+        if (!rc.Enabled || !(report.Verdict == EVerdict.Review || (rc.IncludeFail && report.Verdict == EVerdict.Fail)))
+        {
+            return;
+        }
+
+        try
+        {
+            var store = new ReviewStore(rc.Directory) { MaxPending = rc.MaxPending };
+            store.Add(report, inputs.Image, inputs.Color, null, "节点" + (inputs.CycleId != null ? " · " + inputs.CycleId : ""), _digest);
+            LastCaptureError = null;
+        }
+        catch (Exception ex)
+        {
+            LastCaptureError = ex.Message;
+        }
+    }
+
+    /// <summary>最近一次复核项写入失败的原因（成功为 null）。</summary>
+    public string? LastCaptureError { get; private set; }
 
     public void Dispose()
     {

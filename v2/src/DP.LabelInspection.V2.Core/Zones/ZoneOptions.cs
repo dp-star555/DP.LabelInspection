@@ -56,8 +56,13 @@ public sealed class ZoneOptions
     /// <summary>由多张良品训练得到的逐像素统计模型；为空表示不做异常检测。</summary>
     public Anomaly.AnomalyModel? AnomalyModel { get; set; }
 
+    /// <summary>颜色区：参考颜色与容差。</summary>
+    public Quality.ColorCheckOptions Color { get; set; } = new();
+
     public ZoneOptions Clone()
     {
-        return (ZoneOptions)MemberwiseClone();
+        var c = (ZoneOptions)MemberwiseClone();
+        c.Color = Color.Clone();
+        return c;
     }
 }

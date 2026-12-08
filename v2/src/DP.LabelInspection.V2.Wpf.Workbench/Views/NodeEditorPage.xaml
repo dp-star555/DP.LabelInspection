@@ -81,6 +81,13 @@
                     </Border>
                     <StackPanel Grid.Row="4" Margin="0,12,0,0">
                         <CheckBox Content="需要下发数据（job_data 必须连线；运行时缺失按配方的“缺少下发数据”策略判定）" IsChecked="{Binding ExpectJobData}" />
+                        <CheckBox Content="收集复核样本：判“复核”的原图与报告存到复核目录（Studio 的“复核”页打开该目录处理、回归）" IsChecked="{Binding ReviewEnabled}" Margin="0,8,0,0" />
+                        <DockPanel Margin="20,4,0,0" IsEnabled="{Binding ReviewEnabled}">
+                            <Button DockPanel.Dock="Right" Content="浏览…" Command="{Binding BrowseReviewDirectoryCommand}" Margin="6,0,0,0" />
+                            <CheckBox DockPanel.Dock="Right" Content="NG 也收" IsChecked="{Binding ReviewIncludeFail}" VerticalAlignment="Center" Margin="10,0,4,0" />
+                            <TextBlock Text="目录" Style="{StaticResource FieldLabel}" Width="40" />
+                            <TextBox Text="{Binding ReviewDirectory, UpdateSourceTrigger=LostFocus}" Style="{StaticResource MonoBox}" />
+                        </DockPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Text="“判定”与“检查完整”是两回事：检查完整 = false 表示有要求的识别 / 评级没有真正执行（例如模型未加载），不代表发现了缺陷。下游请分别处理。" />
                     </StackPanel>

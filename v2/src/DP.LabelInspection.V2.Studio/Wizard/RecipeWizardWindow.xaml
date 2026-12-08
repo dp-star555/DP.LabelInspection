@@ -1,0 +1,192 @@
+<Window x:Class="DP.LabelInspection.V2.Studio.Wizard.RecipeWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="clr-namespace:DP.LabelInspection.V2.Wpf.Controls;assembly=DP.LabelInspection.V2.Wpf.Controls"
+        xmlns:vm="clr-namespace:DP.LabelInspection.V2.Wpf.Workbench.ViewModels;assembly=DP.LabelInspection.V2.Wpf.Workbench"
+        Title="新建配方向导" Width="1280" Height="820" MinWidth="980" MinHeight="620" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Brush.AppBackground}" FontFamily="{StaticResource Font.UI}" FontSize="13"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <DockPanel>
+        <!-- 步骤条 -->
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1" Padding="16,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding StepText}" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                <ListBox ItemsSource="{Binding Steps}" SelectedIndex="{Binding Step, Mode=OneWay}" IsHitTestVisible="False" BorderThickness="0" Background="Transparent">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" Margin="6,2,14,2" FontSize="14" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- 底部：提示与导航 -->
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,0,0" Padding="16,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="上一步" Command="{Binding BackCommand}" Width="84" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource PrimaryButton}" Content="下一步" Command="{Binding NextCommand}" Width="84"
+                            Visibility="{Binding IsLast, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                    <Button Content="载入工作台（不保存）" Command="{Binding FinishWithoutSaveCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding IsLast, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource PrimaryButton}" Content="保存并载入工作台" Command="{Binding FinishCommand}"
+                            Visibility="{Binding IsLast, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+                <ProgressBar DockPanel.Dock="Left" Width="60" Height="4" IsIndeterminate="True" Margin="0,0,10,0" VerticalAlignment="Center"
+                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                <Border Padding="10,6" CornerRadius="4" Margin="0,0,16,0" Background="{Binding MessageTone, Converter={StaticResource ToneBrush}, ConverterParameter=Soft}">
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap"
+                               Foreground="{Binding MessageTone, Converter={StaticResource ToneBrush}, ConverterParameter=Text}" />
+                </Border>
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="420" />
+                <ColumnDefinition Width="500" />
+            </Grid.ColumnDefinitions>
+
+            <Border Style="{StaticResource Panel}">
+                <ctl:ImageViewport Source="{Binding Image}" FitToken="{Binding FitToken}" Placeholder="选择一张良品图">
+                    <ctl:OverlayLayer ItemsSource="{Binding Overlays}" />
+                </ctl:ImageViewport>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource Panel}" Margin="12,0,0,0" Padding="14">
+                <Grid>
+                    <!-- 1 样张 -->
+                    <StackPanel Visibility="{Binding IsStep0, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Title}" Text="选择样张" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12"
+                                   Text="用一张确认是良品的图建配方。区域、参考颜色、固定内容都从这张图上取。" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="选择图像…" Command="{Binding PickImageCommand}" HorizontalAlignment="Left" Height="32" />
+                        <TextBlock Text="{Binding ImageText}" Margin="0,10,0,0" />
+                    </StackPanel>
+
+                    <!-- 2 矫正 -->
+                    <StackPanel Visibility="{Binding IsStep1, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Title}" Text="几何矫正（可选）" />
+                        <ComboBox ItemsSource="{Binding RectifyModes}" SelectedItem="{Binding RectifyMode}" DisplayMemberPath="Label" Margin="0,10,0,0" />
+                        <StackPanel Visibility="{Binding IsCylinder, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0">
+                            <DockPanel Margin="0,2">
+                                <TextBlock Text="圆柱轴向" Style="{StaticResource FieldLabel}" Width="90" />
+                                <ComboBox ItemsSource="{Binding Axes}" SelectedItem="{Binding Axis}" DisplayMemberPath="Label" Width="170" HorizontalAlignment="Left" />
+                            </DockPanel>
+                            <DockPanel Margin="0,2">
+                                <TextBlock Text="圆柱半径 px" Style="{StaticResource FieldLabel}" Width="90" />
+                                <TextBox Text="{Binding Radius, UpdateSourceTrigger=LostFocus}" Width="80" HorizontalAlignment="Left" ToolTip="约为图中瓶身宽度的一半；0 = 自动估计" />
+                            </DockPanel>
+                        </StackPanel>
+                        <Button Content="预览矫正" Command="{Binding PreviewRectifyCommand}" HorizontalAlignment="Left" Margin="0,12,0,0" />
+                    </StackPanel>
+
+                    <!-- 3 分区 -->
+                    <DockPanel Visibility="{Binding IsStep2, Converter={StaticResource BoolToVis}}">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="重新自动分区" Command="{Binding ProposeCommand}" />
+                            <TextBlock Style="{StaticResource Title}" Text="区域" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ctl:ResultGrid ItemsSource="{Binding Zones}" IsReadOnly="False">
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="保留" Binding="{Binding Keep, UpdateSourceTrigger=PropertyChanged}" Width="44" />
+                                <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*" />
+                                <DataGridComboBoxColumn Header="类型" SelectedItemBinding="{Binding Kind}" ItemsSource="{x:Static vm:EditorSession.ZoneKinds}" Width="90" />
+                                <DataGridTextColumn Header="位置" Binding="{Binding RectText}" IsReadOnly="True" Width="*" />
+                                <DataGridTextColumn Header="读数" Binding="{Binding Reading}" IsReadOnly="True" Width="*" />
+                            </DataGrid.Columns>
+                        </ctl:ResultGrid>
+                    </DockPanel>
+
+                    <!-- 4 内容 -->
+                    <DockPanel Visibility="{Binding IsStep3, Converter={StaticResource BoolToVis}}">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="重新读取" Command="{Binding ReadCommand}" />
+                            <TextBlock Style="{StaticResource Title}" Text="内容要求" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Zones}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1" Padding="0,8">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasContent}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Keep}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Modes}" SelectedItem="{Binding Content}" DisplayMemberPath="Label" Width="120" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Reading, StringFormat=读到：{0}}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding LinkText}" Style="{StaticResource Caption}" Visibility="{Binding LinkText, Converter={StaticResource EmptyToCollapsed}}" />
+                                                <TextBox Text="{Binding Expected, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0" AcceptsReturn="True"
+                                                         Visibility="{Binding IsFixed, Converter={StaticResource BoolToVis}}" ToolTip="固定内容（多行文字用回车分行）" />
+                                                <DockPanel Margin="0,4,0,0" Visibility="{Binding IsJob, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="字段名" Style="{StaticResource FieldLabel}" Width="56" />
+                                                    <TextBox Text="{Binding Field, UpdateSourceTrigger=PropertyChanged}" ToolTip="上位机/MES 下发数据中的字段名，例如 Serial" />
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- 5 试运行 -->
+                    <DockPanel Visibility="{Binding IsStep4, Converter={StaticResource BoolToVis}}">
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Style="{StaticResource Title}" Text="试运行" />
+                            <TextBlock Text="{Binding GoodsText}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,6" />
+                            <WrapPanel>
+                                <Button Content="加入良品…" Command="{Binding AddGoodsCommand}" Margin="0,0,6,6" />
+                                <Button Style="{StaticResource GhostButton}" Content="清空" Command="{Binding ClearGoodsCommand}" Margin="0,0,6,6" />
+                            </WrapPanel>
+                            <CheckBox Content="同时训练整标良品模型（发现污点、缺印、多墨）" IsChecked="{Binding TrainModel}" Margin="0,4,0,8" />
+                            <Button Style="{StaticResource PrimaryButton}" Content="试运行" Command="{Binding TrialCommand}" HorizontalAlignment="Left" Height="30" />
+                            <TextBlock Text="{Binding TrialSummary}" TextWrapping="Wrap" Margin="0,8,0,8" />
+                        </StackPanel>
+                        <ctl:ResultGrid ItemsSource="{Binding Trials}">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="判定" Width="60">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ctl:Pill Tone="{Binding Tone}" Content="{Binding VerdictText}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="图像" Binding="{Binding Name}" Width="*" />
+                                <DataGridTextColumn Header="原因" Binding="{Binding Message}" Width="2*" />
+                            </DataGrid.Columns>
+                        </ctl:ResultGrid>
+                    </DockPanel>
+
+                    <!-- 6 保存 -->
+                    <StackPanel Visibility="{Binding IsStep5, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Title}" Text="保存" />
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="配方名称" Margin="0,12,0,4" />
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                   Text="完成后配方载入工作台（替换当前配方，未保存的改动会先询问）。评级阈值、字库、颜色区、锚点等在工作台继续调整。" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

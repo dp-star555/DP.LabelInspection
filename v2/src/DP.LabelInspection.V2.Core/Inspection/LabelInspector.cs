@@ -46,12 +46,60 @@ public sealed class LabelInspector
     public AutoZoningResult ProposeZones(GrayImage image, InspectionRecipe recipe, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<ImageRect> exclusions = recipe.ZoningMode == EZoningMode.Hybrid
-            ? recipe.Zones.Select(z => z.Rect).ToList()
+            ? recipe.Zones.Where(z => z.Kind != EZoneKind.Color).Select(z => z.Rect).ToList()
             : recipe.Zones.Where(z => z.Kind == EZoneKind.Ignore).Select(z => z.Rect).ToList();
         return new AutoZoner().Propose(image, exclusions, recipe.AutoZoning, _engines, cancellationToken);
     }
 
+    /// <summary>可选的几何矫正（透视 / 柱面）放在最前面：之后的全部检测都在矫正后的图上做，报告坐标也在矫正后的图上。</summary>
     private async Task<InspectionReport> InspectCoreAsync(InspectionRequest request, CancellationToken ct)
+    {
+        RectifySettings rs = request.Recipe.Rectify;
+        if (rs.Mode == ERectifyMode.None || request.AlreadyRectified)
+        {
+            return await InspectNormalizedAsync(request, ct).ConfigureAwait(false);
+        }
+
+        var watch = Stopwatch.StartNew();
+        Geometry.RectifyResult rr;
+        try
+        {
+            rr = Geometry.Rectifier.Apply(request.Image, request.Color, rs);
+        }
+        catch (Exception ex)
+        {
+            rr = new Geometry.RectifyResult { Message = $"矫正异常：{ex.GetType().Name}: {ex.Message}" };
+        }
+
+        double ms = Math.Round(watch.Elapsed.TotalMilliseconds, 1);
+        if (!rr.Ok)
+        {
+            var failed = new InspectionReport
+            {
+                RecipeName = request.Recipe.Name,
+                ZoningMode = request.Recipe.ZoningMode,
+                JobId = request.Job?.JobId,
+                ImageWidth = request.Image.Width,
+                ImageHeight = request.Image.Height,
+                Rectification = rs.Mode.ToString(),
+            };
+            failed.Findings.Add(new Finding("rectify_failed", EVerdict.Fail, rr.Message));
+            failed.Timings["几何/矫正"] = ms;
+            failed.ElapsedMs = ms;
+            failed.ComputeVerdict();
+            return failed;
+        }
+
+        var rectified = new InspectionRequest(rr.Gray!, request.Recipe, request.Job) { Color = rr.Color, AlreadyRectified = true };
+        InspectionReport rep = await InspectNormalizedAsync(rectified, ct).ConfigureAwait(false);
+        rep.Rectification = rs.Mode.ToString();
+        rep.RectifyCorners = rr.Corners.SelectMany(c => new[] { Math.Round(c.X, 1), Math.Round(c.Y, 1) }).ToArray();
+        rep.Timings = new Dictionary<string, double> { ["几何/矫正"] = ms }.Concat(rep.Timings).ToDictionary(kv => kv.Key, kv => kv.Value);
+        rep.ElapsedMs = Math.Round(rep.ElapsedMs + ms, 1);
+        return rep;
+    }
+
+    private async Task<InspectionReport> InspectNormalizedAsync(InspectionRequest request, CancellationToken ct)
     {
         InspectionRecipe r = request.Recipe;
         if (r.ZoningMode != EZoningMode.Auto || r.LabelModel != null || !(r.AutoZoning.DetectOrientation || r.AutoZoning.Deskew))
@@ -349,7 +397,7 @@ public sealed class LabelInspector
             if (recipe.ZoningMode != EZoningMode.Manual)
             {
                 IReadOnlyList<ImageRect> exclusions = recipe.ZoningMode == EZoningMode.Hybrid
-                    ? recipe.Zones.Select(z => z.Rect.Offset(report.OffsetX, report.OffsetY)).ToList()
+                    ? recipe.Zones.Where(z => z.Kind != EZoneKind.Color).Select(z => z.Rect.Offset(report.OffsetX, report.OffsetY)).ToList()
                     : recipe.Zones.Where(z => z.Kind == EZoneKind.Ignore).Select(z => z.Rect).ToList();
                 AutoZoningResult auto = new AutoZoner().Propose(image, exclusions, recipe.AutoZoning, _engines, ct, paper);
                 foreach (KeyValuePair<string, double> t in auto.Timings)
@@ -374,7 +422,25 @@ public sealed class LabelInspector
                 }
             }
 
-            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, grading, ct).ConfigureAwait(false);
+            // 颜色区：彩色图与灰度图必须像素对应；纸面白只算一次，所有颜色区共用。
+            ColorImage? color = request.Color;
+            (double R, double G, double B)? white = null;
+            if (zones.Any(z => z.Kind == EZoneKind.Color) && color != null)
+            {
+                if (color.Width != image.Width || color.Height != image.Height)
+                {
+                    report.Findings.Add(new Finding("color_image_mismatch", EVerdict.Error, $"彩色图 {color.Width}x{color.Height} 与灰度图 {image.Width}x{image.Height} 尺寸不一致，颜色区无法检测"));
+                    color = null;
+                }
+                else
+                {
+                    white = ColorChecker.PaperWhite(color, paper?.Bounds);
+                }
+
+                Mark("颜色/纸面白");
+            }
+
+            report.Zones = await ProcessZonesAsync(image, zones, cache, recipe, grading, ct, color, white).ConfigureAwait(false);
             Mark("区域识别与评级");
             AttributeImagingProblems(image, paper, recipe, report);
             Mark("成像问题归因");
@@ -492,10 +558,10 @@ public sealed class LabelInspector
         return zr;
     }
 
-    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionRecipe recipe, GradingProfile grading, CancellationToken ct)
+    private async Task<List<ZoneResult>> ProcessZonesAsync(GrayImage image, List<Zone> zones, Dictionary<string, BarcodeReading> cache, InspectionRecipe recipe, GradingProfile grading, CancellationToken ct, ColorImage? color = null, (double R, double G, double B)? white = null)
     {
         InspectionPolicy policy = recipe.Policy;
-        var processor = new ZoneProcessor(_engines, policy, grading);
+        var processor = new ZoneProcessor(_engines, policy, grading) { Color = color, PaperWhite = white };
         var results = new ZoneResult[zones.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, policy.MaxParallelZones), CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, zones.Count), options, async (i, token) =>
@@ -504,7 +570,7 @@ public sealed class LabelInspector
             cache.TryGetValue(zone.Id, out BarcodeReading? cached);
             var sw = Stopwatch.StartNew();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            ImageRect[] neighbors = zones.Where(z => !ReferenceEquals(z, zone) && z.Kind != EZoneKind.Ignore && z.Rect.Intersect(zone.Rect).Area == 0).Select(z => z.Rect).ToArray();
+            ImageRect[] neighbors = zones.Where(z => !ReferenceEquals(z, zone) && z.Kind is not (EZoneKind.Ignore or EZoneKind.Color) && z.Rect.Intersect(zone.Rect).Area == 0).Select(z => z.Rect).ToArray();
             Task<ZoneResult> work = Task.Run(() => processor.Process(image, zone, cached, cts.Token, neighbors), cts.Token);
             ZoneResult r;
             try

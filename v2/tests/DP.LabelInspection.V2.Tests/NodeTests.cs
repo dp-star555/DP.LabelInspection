@@ -58,6 +58,31 @@ public sealed class NodeTests : IDisposable
     }
 
     [Fact]
+    public async Task Node_captures_review_cases_for_the_review_loop()
+    {
+        (GrayImage img, StandardLayout l) = LabelFactory.Standard();
+        string reviewDir = Path.Combine(_dir, "review");
+        var config = new LabelNodeConfig { Recipe = Recipe(l), ReviewCapture = new ReviewCaptureSettings { Enabled = true, Directory = reviewDir, IncludeFail = true } };
+        Assert.Empty(config.Validate());
+        using var node = new LabelInspectionNode(new TestFactory(), new FileResourceResolver(null));
+        node.Prepare(config);
+
+        await node.ExecuteAsync(new LabelNodeInputs(img, new JobData("J1", new Dictionary<string, string> { ["PartNo"] = "AB12345" }), "C-1"));
+        Assert.Empty(new Review.ReviewStore(reviewDir).List());
+
+        await node.ExecuteAsync(new LabelNodeInputs(img, new JobData("J2", new Dictionary<string, string> { ["PartNo"] = "XX99999" }), "C-2"));
+        Review.ReviewCase c = Assert.Single(new Review.ReviewStore(reviewDir).List());
+        Assert.Equal(EVerdict.Fail, c.Verdict);
+        Assert.Equal(config.ComputeDigest(), c.ConfigDigest);
+        Assert.Contains("C-2", c.Source);
+        Assert.True(File.Exists(Path.Combine(reviewDir, c.ImageFile)));
+        Assert.Null(node.LastCaptureError);
+
+        config.ReviewCapture.Directory = "";
+        Assert.NotEmpty(config.Validate());
+    }
+
+    [Fact]
     public void Config_round_trips_and_digest_is_stable()
     {
         (_, StandardLayout l) = LabelFactory.Standard();
@@ -200,7 +225,7 @@ public sealed class NodeTests : IDisposable
     [Fact]
     public void Ports_cover_inputs_and_outputs()
     {
-        Assert.Equal(3, NodePorts.All.Count(p => p.Direction == EPortDirection.Input));
+        Assert.Equal(4, NodePorts.All.Count(p => p.Direction == EPortDirection.Input));
         Assert.Contains(NodePorts.All, p => p.Key == NodePorts.ChecksComplete);
         Assert.Equal(NodePorts.All.Count, NodePorts.All.Select(p => p.Key).Distinct().Count());
     }

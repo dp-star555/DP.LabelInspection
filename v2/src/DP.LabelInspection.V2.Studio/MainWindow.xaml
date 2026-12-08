@@ -65,6 +65,7 @@
         <KeyBinding Key="D2" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="glyphs" />
         <KeyBinding Key="D3" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="training" />
         <KeyBinding Key="D4" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="node" />
+        <KeyBinding Key="D5" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="review" />
     </Window.InputBindings>
     <DockPanel>
         <!-- 顶栏 -->
@@ -84,6 +85,7 @@
                         <TextBlock Text="{Binding Session.Title}" Foreground="White" FontWeight="SemiBold" HorizontalAlignment="Right" />
                         <TextBlock Text="{Binding Session.RecipeFileText}" Foreground="#8C95A1" FontSize="11" HorizontalAlignment="Right" />
                     </StackPanel>
+                    <Button Style="{StaticResource HeaderButton}" Content="向导…" Command="{Binding WizardCommand}" ToolTip="新建配方向导：样张 → 矫正 → 分区 → 内容 → 试运行 → 保存" />
                     <Button Style="{StaticResource HeaderButton}" Content="新建" Command="{Binding Session.NewRecipeCommand}" ToolTip="新建配方（Ctrl+N）" />
                     <Button Style="{StaticResource HeaderButton}" Content="打开…" Command="{Binding Session.OpenRecipeCommand}" ToolTip="打开配方" />
                     <Button Style="{StaticResource HeaderButton}" Content="保存" Command="{Binding Session.SaveRecipeCommand}" ToolTip="保存配方（Ctrl+S）" />
@@ -95,6 +97,11 @@
                     <RadioButton Style="{StaticResource NavTab}" Content="字库制作" IsChecked="{Binding IsGlyphs}" ToolTip="Ctrl+2" GroupName="nav" />
                     <RadioButton Style="{StaticResource NavTab}" Content="良品 · 标定 · 评级" IsChecked="{Binding IsTraining}" ToolTip="Ctrl+3" GroupName="nav" />
                     <RadioButton Style="{StaticResource NavTab}" Content="节点配置" IsChecked="{Binding IsNode}" ToolTip="Ctrl+4" GroupName="nav" />
+                    <RadioButton Style="{StaticResource NavTab}" IsChecked="{Binding IsReview}" ToolTip="Ctrl+5" GroupName="nav">
+                        <TextBlock>
+                            <Run Text="复核" /><Run Text="{Binding PendingReviews, Mode=OneWay, StringFormat=' {0}'}" Foreground="#FBBF24" />
+                        </TextBlock>
+                    </RadioButton>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -117,6 +124,8 @@
                                    Visibility="{Binding DataContext.IsGlyphs, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
             <views:ReferenceTrainingView DataContext="{Binding Training}"
                                          Visibility="{Binding DataContext.IsTraining, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+            <views:ReviewView DataContext="{Binding Review}"
+                              Visibility="{Binding DataContext.IsReview, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
             <views:NodeEditorPage DataContext="{Binding Node}"
                                   Visibility="{Binding DataContext.IsNode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
         </Grid>

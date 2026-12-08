@@ -13,6 +13,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _vm = new ShellViewModel();
         DataContext = _vm;
+        _vm.ShowWizard = vm => new Wizard.RecipeWizardWindow(vm) { Owner = this }.ShowDialog();
         Loaded += async (_, _) => await _vm.StartAsync();
     }
 

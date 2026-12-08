@@ -42,6 +42,9 @@ public interface IWorkbenchHost
     /// <summary>报告自动存档目录。</summary>
     string ReportDirectory { get; }
 
+    /// <summary>复核队列目录（工作台检测出“复核”的样本存放处）。</summary>
+    string ReviewDirectory { get; }
+
     /// <summary>当前加载的识别引擎（每次调用返回同一组引擎实例，直到重新加载模型）。</summary>
     InspectionEngines CreateEngines();
 

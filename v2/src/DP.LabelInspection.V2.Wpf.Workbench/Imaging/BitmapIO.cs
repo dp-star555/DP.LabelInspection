@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -41,6 +42,46 @@ public static class BitmapIO
     public static GrayImage LoadGray(string path)
     {
         return ToGray(Load(path));
+    }
+
+    /// <summary>
+    /// 彩色图：灰度格式（Gray8/16/32、黑白、灰度调色板）返回 null，其余转成 RGB。
+    /// 只有配方里有颜色区时才需要；黑白相机的图不会凭空生成彩色。
+    /// </summary>
+    public static ColorImage? ToColor(BitmapSource source)
+    {
+        PixelFormat f = source.Format;
+        if (f == PixelFormats.Gray8 || f == PixelFormats.Gray16 || f == PixelFormats.Gray32Float || f == PixelFormats.Gray2 || f == PixelFormats.Gray4 || f == PixelFormats.BlackWhite)
+        {
+            return null;
+        }
+
+        if (source.Palette != null && source.Palette.Colors.All(c => c.R == c.G && c.G == c.B))
+        {
+            return null;
+        }
+
+        BitmapSource rgb = f == PixelFormats.Rgb24 ? source : new FormatConvertedBitmap(source, PixelFormats.Rgb24, null, 0);
+        int w = rgb.PixelWidth;
+        int h = rgb.PixelHeight;
+        int stride = w * 3;
+        var pixels = new byte[stride * h];
+        rgb.CopyPixels(pixels, stride, 0);
+        return new ColorImage(w, h, pixels);
+    }
+
+    /// <summary>读一张图：显示用位图 + 灰度 + 彩色（灰度图时为 null）。后台线程可调用。</summary>
+    public static (BitmapSource Bitmap, GrayImage Gray, ColorImage? Color) LoadImage(string path)
+    {
+        BitmapSource b = Load(path);
+        return (b, ToGray(b), ToColor(b));
+    }
+
+    public static BitmapSource ToBitmap(ColorImage image)
+    {
+        var bmp = BitmapSource.Create(image.Width, image.Height, 96, 96, PixelFormats.Rgb24, null, image.Pixels, image.Width * 3);
+        bmp.Freeze();
+        return bmp;
     }
 
     public static BitmapSource ToBitmap(GrayImage image)

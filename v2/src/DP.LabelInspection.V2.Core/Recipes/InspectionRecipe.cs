@@ -38,4 +38,7 @@ public sealed class InspectionRecipe
 
     /// <summary>整标模型在训练图上的位置（检测时以此为中心大范围配准）。</summary>
     public Imaging.ImageRect LabelModelRect { get; set; }
+
+    /// <summary>可选的几何矫正（透视 / 柱面）。开启后区域坐标都在矫正后的图上。</summary>
+    public RectifySettings Rectify { get; set; } = new();
 }

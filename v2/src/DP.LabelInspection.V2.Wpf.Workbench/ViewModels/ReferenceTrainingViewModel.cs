@@ -352,7 +352,8 @@ public sealed class ReferenceTrainingViewModel : ObservableObject
 
         using (_session.BeginBusy($"读取 {files.Length} 张良品…"))
         {
-            List<(string, GrayImage)> loaded = await Task.Run(() => files.Select(f => (Path.GetFileName(f), BitmapIO.LoadGray(f))).ToList());
+            Func<string, GrayImage> load = _session.CreateRecipeLoader();
+            List<(string, GrayImage)> loaded = await Task.Run(() => files.Select(f => (Path.GetFileName(f), load(f))).ToList());
             _goods.AddRange(loaded);
         }
 

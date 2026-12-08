@@ -87,6 +87,9 @@ public sealed class NodeEditorViewModel : ObservableObject
     private string _trialText = "选择一张图（或用工作台当前图）按节点方式完整执行一次：Prepare（核对资源）→ Execute。";
     private Tone _trialTone;
     private string _cycleId = "";
+    private bool _reviewEnabled;
+    private string _reviewDirectory = "";
+    private bool _reviewIncludeFail;
 
     public NodeEditorViewModel(IWorkbenchHost host, EditorSession workbench)
     {
@@ -107,6 +110,14 @@ public sealed class NodeEditorViewModel : ObservableObject
         TrialFileCommand = new AsyncRelayCommand(() => TrialAsync(pick: true), Session.ShowError);
         TrialCurrentCommand = new AsyncRelayCommand(() => TrialAsync(pick: false), Session.ShowError, () => Session.Gray != null || _workbench.Gray != null);
         ExportToWorkbenchCommand = new RelayCommand(() => ExportToWorkbench());
+        BrowseReviewDirectoryCommand = new RelayCommand(() =>
+        {
+            string? dir = _host.Dialogs.PickFolder("选择复核采集目录（产线上判“复核”的图与报告存到这里）");
+            if (dir != null)
+            {
+                ReviewDirectory = dir;
+            }
+        });
 
         Session.RecipeReplaced += (_, _) => Refresh();
     }
@@ -188,6 +199,45 @@ public sealed class NodeEditorViewModel : ObservableObject
         set { Set(ref _note, value); }
     }
 
+    /// <summary>节点在线运行时把判“复核”的图与报告存进复核目录（Studio 的复核页可直接打开）。</summary>
+    public bool ReviewEnabled
+    {
+        get { return _reviewEnabled; }
+        set
+        {
+            if (Set(ref _reviewEnabled, value))
+            {
+                Refresh();
+            }
+        }
+    }
+
+    public string ReviewDirectory
+    {
+        get { return _reviewDirectory; }
+        set
+        {
+            if (Set(ref _reviewDirectory, value ?? ""))
+            {
+                Refresh();
+            }
+        }
+    }
+
+    public bool ReviewIncludeFail
+    {
+        get { return _reviewIncludeFail; }
+        set
+        {
+            if (Set(ref _reviewIncludeFail, value))
+            {
+                Refresh();
+            }
+        }
+    }
+
+    public ICommand BrowseReviewDirectoryCommand { get; }
+
     public string CycleId
     {
         get { return _cycleId; }
@@ -258,6 +308,12 @@ public sealed class NodeEditorViewModel : ObservableObject
         LabelNodeConfig config = LabelNodeConfigBuilder.Build(Session.SnapshotRecipe(), _host.Glyphs, NullIfEmpty(m.Recognizer), NullIfEmpty(m.Dictionary), NullIfEmpty(m.Detector), _samples);
         config.ExpectJobData = _expectJobData;
         config.Note = string.IsNullOrWhiteSpace(_note) ? null : _note.Trim();
+        config.ReviewCapture = new ReviewCaptureSettings
+        {
+            Enabled = _reviewEnabled,
+            Directory = _reviewDirectory.Trim(),
+            IncludeFail = _reviewIncludeFail,
+        };
         return config;
     }
 
@@ -329,9 +385,12 @@ public sealed class NodeEditorViewModel : ObservableObject
 
         _expectJobData = config.ExpectJobData;
         _note = config.Note ?? "";
+        _reviewEnabled = config.ReviewCapture.Enabled;
+        _reviewDirectory = config.ReviewCapture.Directory;
+        _reviewIncludeFail = config.ReviewCapture.IncludeFail;
         Session.ApplyRecipe(config.Recipe, null);
         _savedDigest = config.ComputeDigest();
-        RaiseMany(nameof(Title), nameof(PathText), nameof(ExpectJobData), nameof(Note));
+        RaiseMany(nameof(Title), nameof(PathText), nameof(ExpectJobData), nameof(Note), nameof(ReviewEnabled), nameof(ReviewDirectory), nameof(ReviewIncludeFail));
         string? sample = _samples.FirstOrDefault(File.Exists);
         if (sample != null)
         {
@@ -468,6 +527,7 @@ public sealed class NodeEditorViewModel : ObservableObject
     private async Task TrialAsync(bool pick)
     {
         GrayImage? gray;
+        ColorImage? color = null;
         string name;
         if (pick)
         {
@@ -478,13 +538,17 @@ public sealed class NodeEditorViewModel : ObservableObject
             }
 
             await Session.LoadImageAsync(path);
-            gray = Session.Gray;
+            gray = Session.RawGray;
+            color = Session.RawColor;
             name = Path.GetFileName(path);
         }
         else
         {
-            gray = Session.Gray ?? _workbench.Gray;
-            name = Session.Gray != null ? Session.ImageName : _workbench.ImageName;
+            // 节点收到的是相机原图（矫正在节点内部做），所以试运行用原图。
+            EditorSession src = Session.RawGray != null ? Session : _workbench;
+            gray = src.RawGray;
+            color = src.RawColor;
+            name = src.ImageName;
         }
 
         if (gray == null)
@@ -504,13 +568,14 @@ public sealed class NodeEditorViewModel : ObservableObject
         Inputs.First(p => p.Key == NodePorts.Image).Value = $"{name} · {gray.Width}×{gray.Height}";
         Inputs.First(p => p.Key == NodePorts.JobData).Value = job == null ? "（无）" : string.Join("，", job.Fields.Select(kv => $"{kv.Key}={kv.Value}"));
         Inputs.First(p => p.Key == NodePorts.CycleId).Value = cycle;
+        Inputs.First(p => p.Key == NodePorts.ColorImage).Value = color == null ? "（无：灰度相机）" : $"{color.Width}×{color.Height} RGB";
         using (Session.BeginBusy("节点试运行…"))
         {
             using var node = new LabelInspectionNode(_host.NodeEngines, new FileResourceResolver(_host.Glyphs));
             try
             {
                 await Task.Run(() => node.Prepare(config));
-                LabelNodeOutputs outputs = await node.ExecuteAsync(new LabelNodeInputs(gray, job, cycle));
+                LabelNodeOutputs outputs = await node.ExecuteAsync(new LabelNodeInputs(gray, job, cycle, color));
                 ShowOutputs(outputs);
                 Session.ShowReport(outputs.Report);
                 TrialText = $"执行完成：{VerdictPresentation.ToText(outputs.Verdict)}，{outputs.Report.ElapsedMs:F0} ms" + (outputs.ChecksComplete ? "" : "（注意：有检查未完成，见“检查完整”）");

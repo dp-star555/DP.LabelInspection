@@ -37,7 +37,7 @@ public enum EEditorMode
 /// 检测编辑会话：当前图像、配方（草稿）、区域与绑定、检测运行与结果。工作台、字库制作、良品模型页和节点配置页共用同一会话。
 /// 耗时操作全部在后台执行、可取消；异常只进状态栏/对话框，不让程序退出。检测使用配方快照，运行期间锁定编辑。
 /// </summary>
-public sealed class EditorSession : ObservableObject, IDisposable
+public sealed partial class EditorSession : ObservableObject, IDisposable
 {
     private readonly IWorkbenchHost _host;
     private readonly JobDataQueue _queue = new();
@@ -138,6 +138,7 @@ public sealed class EditorSession : ObservableObject, IDisposable
         _recPath = host.ModelPaths.Recognizer;
         _dictPath = host.ModelPaths.Dictionary;
         _detPath = host.ModelPaths.Detector;
+        InitializeExtensions();
     }
 
     // ---------------- 事件（供其他页面联动） ----------------
@@ -940,14 +941,13 @@ public sealed class EditorSession : ObservableObject, IDisposable
     public async Task LoadImageAsync(string path)
     {
         Status = "正在载入图像…";
-        (BitmapSource bmp, GrayImage gray) = await Task.Run(() =>
-        {
-            BitmapSource b = BitmapIO.Load(path);
-            return (b, BitmapIO.ToGray(b));
-        });
-        _gray = gray;
+        (BitmapSource bmp, GrayImage raw, ColorImage? rawColor) = await Task.Run(() => BitmapIO.LoadImage(path));
+        _rawBitmap = bmp;
+        _rawGray = raw;
+        _rawColor = rawColor;
         _imagePath = path;
-        Image = bmp;
+        await ApplyGeometryAsync();
+        GrayImage gray = _gray!;
         ClearResults();
         if (_recipe.ImageWidth == 0 || _recipe.Zones.Count == 0)
         {
@@ -1053,6 +1053,7 @@ public sealed class EditorSession : ObservableObject, IDisposable
             nameof(AnchorSearchRadius), nameof(MissingJobDataVerdict), nameof(PoorImageVerdict), nameof(UnmatchedObjectVerdict), nameof(StrayInkArea),
             nameof(AutoMinGrade), nameof(ZoneTimeoutMs), nameof(DetectLabelRegion), nameof(DetectFadedCodes), nameof(DetectOrientation), nameof(Deskew),
             nameof(Denoise), nameof(LabelModelText), nameof(CalibrationText));
+        OnRecipeApplied();
         RecipeReplaced?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1159,9 +1160,10 @@ public sealed class EditorSession : ObservableObject, IDisposable
         Status = "检测中…";
         try
         {
-            InspectionReport report = await Inspector.InspectAsync(new InspectionRequest(_gray, snapshot, job), _cts.Token);
+            InspectionReport report = await Inspector.InspectAsync(new InspectionRequest(_gray, snapshot, job) { Color = _color, AlreadyRectified = _rectified }, _cts.Token);
             ShowReport(report);
             TrySaveReport(report);
+            CaptureForReview(report, _rawGray ?? _gray, _rawColor, _imagePath, "工作台");
             Status = $"检测完成：{VerdictPresentation.ToText(report.Verdict)}  {report.ElapsedMs:F0} ms" + (job != null ? $"  数据 {job.JobId}" : "  （无下发数据）");
         }
         catch (OperationCanceledException)
@@ -1256,27 +1258,32 @@ public sealed class EditorSession : ObservableObject, IDisposable
         var counts = new Dictionary<EVerdict, int>();
         LabelInspector inspector = Inspector;
         string outDir = Path.Combine(folder, "reports-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-        static Task<GrayImage> LoadAsync(string file)
+        static Task<(GrayImage, ColorImage?)> LoadAsync(string file)
         {
-            return Task.Run(() => BitmapIO.LoadGray(file));
+            return Task.Run(() =>
+            {
+                BitmapSource b = BitmapIO.Load(file);
+                return (BitmapIO.ToGray(b), BitmapIO.ToColor(b));
+            });
         }
 
         var saves = new List<Task>();
         try
         {
-            Task<GrayImage>? next = LoadAsync(files[0]);
+            Task<(GrayImage, ColorImage?)>? next = LoadAsync(files[0]);
             for (int i = 0; i < files.Length; i++)
             {
                 _cts.Token.ThrowIfCancellationRequested();
                 Status = $"批量 {i + 1}/{files.Length}: {Path.GetFileName(files[i])}";
-                Task<GrayImage> current = next!;
+                Task<(GrayImage, ColorImage?)> current = next!;
                 next = i + 1 < files.Length ? LoadAsync(files[i + 1]) : null;
                 InspectionReport report;
                 try
                 {
-                    GrayImage gray = await current;
+                    (GrayImage gray, ColorImage? color) = await current;
                     JobData? job = UseQueue ? TakeJobData() : null;
-                    report = await inspector.InspectAsync(new InspectionRequest(gray, snapshot, job), _cts.Token);
+                    report = await inspector.InspectAsync(new InspectionRequest(gray, snapshot, job) { Color = color }, _cts.Token);
+                    CaptureForReview(report, gray, color, files[i], "批量");
                 }
                 catch (OperationCanceledException)
                 {
@@ -1455,7 +1462,7 @@ public sealed class EditorSession : ObservableObject, IDisposable
         ResultsView.Refresh();
     }
 
-    private static OverlayItem FindingMarker(Finding f)
+    internal static OverlayItem FindingMarker(Finding f)
     {
         ImageRect r = f.Rect!.Value;
         bool imaging = IsImagingCode(f.Code);

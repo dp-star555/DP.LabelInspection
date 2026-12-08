@@ -15,6 +15,7 @@ public sealed record NodePort(string Key, string Name, EPortDirection Direction,
 public static class NodePorts
 {
     public const string Image = "image";
+    public const string ColorImage = "color_image";
     public const string JobData = "job_data";
     public const string CycleId = "cycle_id";
     public const string Verdict = "verdict";
@@ -27,6 +28,7 @@ public static class NodePorts
     public static IReadOnlyList<NodePort> All { get; } = new[]
     {
         new NodePort(Image, "待检图像", EPortDirection.Input, "GrayImage（Gray8；宿主负责从 BGR/stride 转换）", "只能绑定上游图像，不作为常量保存在配置里"),
+        new NodePort(ColorImage, "彩色图像", EPortDirection.Input, "ColorImage?（RGB；可不连）", "只有颜色区需要；与待检图像同尺寸。黑白相机不连，配方里有颜色区时该区报“需要彩色图像”"),
         new NodePort(JobData, "下发数据", EPortDirection.Input, "JobData?", "MES/上位机下发的字段；按字段名自动配对区域，过期视为缺失"),
         new NodePort(CycleId, "采集周期", EPortDirection.Input, "string?", "流程周期 ID，写入报告便于追溯"),
         new NodePort(Verdict, "判定", EPortDirection.Output, "EVerdict（OK/NG/复核/错误）", "产品结论；下游条件节点按它分支"),
