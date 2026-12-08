@@ -410,4 +410,196 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- Section：可折叠分组（标题 + 摘要） -->
+    <Style TargetType="{x:Type ctl:Section}">
+        <Setter Property="Margin" Value="0,0,0,10" />
+        <Setter Property="IsExpanded" Value="True" />
+        <Setter Property="Background" Value="{StaticResource Brush.Panel}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ctl:Section}">
+                    <Border BorderBrush="{StaticResource Brush.Border}" BorderThickness="1" CornerRadius="8" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <DockPanel>
+                            <ToggleButton DockPanel.Dock="Top" Focusable="False" Cursor="Hand"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Hd" Background="Transparent" CornerRadius="8" Padding="12,8">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Hd" Property="Background" Value="{StaticResource Brush.Hover}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <DockPanel>
+                                    <TextBlock x:Name="Chevron" DockPanel.Dock="Left" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                               Foreground="{StaticResource Brush.TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <Border x:Name="Adv" DockPanel.Dock="Left" Background="{StaticResource Brush.Divider}" CornerRadius="3" Padding="4,0" Margin="0,0,6,0"
+                                            VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock Text="高级" FontSize="10.5" Foreground="{StaticResource Brush.TextSecondary}" />
+                                    </Border>
+                                    <ContentPresenter DockPanel.Dock="Left" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"
+                                                      TextElement.FontWeight="SemiBold" TextElement.FontSize="12.5" TextElement.Foreground="{StaticResource Brush.Text}" />
+                                    <TextBlock Text="{TemplateBinding Summary}" Foreground="{StaticResource Brush.TextMuted}" FontSize="11.5" Margin="12,0,0,0"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{TemplateBinding Summary}" />
+                                </DockPanel>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Body" Margin="12,0,12,10" Visibility="Collapsed" />
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="True">
+                            <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" />
+                        </Trigger>
+                        <Trigger Property="IsAdvanced" Value="True">
+                            <Setter TargetName="Adv" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- FieldRow：标签 + 输入 + 小字说明 -->
+    <Style TargetType="{x:Type ctl:FieldRow}">
+        <Setter Property="Margin" Value="0,3" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ctl:FieldRow}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="{TemplateBinding Label}" Width="{TemplateBinding LabelWidth}" Margin="0,6,8,0"
+                                   VerticalAlignment="Top" TextWrapping="Wrap" Foreground="{StaticResource Brush.Text}" />
+                        <StackPanel>
+                            <ContentPresenter />
+                            <TextBlock Text="{TemplateBinding Hint}" FontSize="11.5" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                       Visibility="{Binding Hint, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource EmptyToCollapsed}}" />
+                        </StackPanel>
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- StepBar：横向步骤条 -->
+    <Style TargetType="{x:Type ctl:StepBar}">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemTemplate">
+            <Setter.Value>
+                <DataTemplate DataType="{x:Type ctl:StepItem}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="Sep" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="{StaticResource Brush.TextMuted}"
+                                   VerticalAlignment="Center" Margin="4,0" />
+                        <Button Command="{Binding Command}" CommandParameter="{Binding CommandParameter}" ToolTip="{Binding ToolTip}" Focusable="False" Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="6,3">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Hover}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="20" Height="20" Margin="0,0,7,0" VerticalAlignment="Center">
+                                    <Ellipse x:Name="Dot" Fill="White" Stroke="{StaticResource Brush.BorderStrong}" StrokeThickness="1.5" />
+                                    <TextBlock x:Name="Num" Text="{Binding Number}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Brush.TextSecondary}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="Lbl" Text="{Binding Label}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Brush.TextSecondary}" />
+                                    <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" MaxWidth="170" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Number}" Value="1">
+                            <Setter TargetName="Sep" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsDone}" Value="True">
+                            <Setter TargetName="Dot" Property="Fill" Value="#15803D" />
+                            <Setter TargetName="Dot" Property="Stroke" Value="#15803D" />
+                            <Setter TargetName="Num" Property="Text" Value="&#xE73E;" />
+                            <Setter TargetName="Num" Property="FontFamily" Value="Segoe MDL2 Assets" />
+                            <Setter TargetName="Num" Property="Foreground" Value="White" />
+                            <Setter TargetName="Lbl" Property="Foreground" Value="{StaticResource Brush.Text}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter TargetName="Dot" Property="Fill" Value="{StaticResource Brush.Accent}" />
+                            <Setter TargetName="Dot" Property="Stroke" Value="{StaticResource Brush.Accent}" />
+                            <Setter TargetName="Num" Property="Foreground" Value="White" />
+                            <Setter TargetName="Lbl" Property="Foreground" Value="{StaticResource Brush.Accent}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- PageHeader：页面标题栏 -->
+    <Style TargetType="{x:Type ctl:PageHeader}">
+        <Setter Property="Background" Value="{StaticResource Brush.Panel}" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ctl:PageHeader}">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1" Padding="16,10">
+                        <DockPanel>
+                            <ContentPresenter DockPanel.Dock="Right" VerticalAlignment="Center" />
+                            <Border Width="32" Height="32" CornerRadius="8" Background="{StaticResource Brush.AccentSoft}" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock Text="{TemplateBinding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource Brush.Accent}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{TemplateBinding Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Brush.Text}" />
+                                <TextBlock Text="{TemplateBinding Description}" FontSize="12" Foreground="{StaticResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{TemplateBinding Description}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- EmptyState：空状态引导 -->
+    <Style TargetType="{x:Type ctl:EmptyState}">
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ctl:EmptyState}">
+                    <StackPanel MaxWidth="420">
+                        <TextBlock Text="{TemplateBinding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="36" Foreground="{TemplateBinding Foreground}" Opacity="0.45"
+                                   HorizontalAlignment="Center" Margin="0,0,0,12" />
+                        <TextBlock Text="{TemplateBinding Title}" FontSize="16" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" />
+                        <TextBlock Text="{TemplateBinding Description}" FontSize="12.5" Foreground="{TemplateBinding Foreground}" Opacity="0.75" TextWrapping="Wrap"
+                                   TextAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                        <ContentPresenter HorizontalAlignment="Center" Margin="0,16,0,0" />
+                    </StackPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

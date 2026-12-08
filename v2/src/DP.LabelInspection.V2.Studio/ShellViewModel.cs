@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using DP.LabelInspection.V2.Wpf.Controls;
 using DP.LabelInspection.V2.Wpf.Controls.Mvvm;
 using DP.LabelInspection.V2.Studio.Wizard;
 using DP.LabelInspection.V2.Wpf.Workbench.ViewModels;
@@ -19,6 +21,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private readonly StudioHost _host;
     private string _page = WorkbenchPage;
+    private bool _showShortcuts;
 
     public ShellViewModel()
     {
@@ -31,6 +34,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         WizardCommand = new RelayCommand(OpenWizard, () => !Session.IsBusy);
 
         NavigateCommand = new RelayCommand(p => Navigate(p as string ?? WorkbenchPage));
+        ToggleShortcutsCommand = new RelayCommand(() => ShowShortcuts = !ShowShortcuts);
         Session.NavigateRequested += (_, page) => Navigate(page);
         Node.Session.NavigateRequested += (_, page) => NavigateFromNode(page);
         Session.PropertyChanged += OnSessionChanged;
@@ -61,6 +65,47 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Func<RecipeWizardViewModel, bool?>? ShowWizard { get; set; }
 
     public ICommand NavigateCommand { get; }
+
+    /// <summary>F1：显示/隐藏快捷键说明。</summary>
+    public ICommand ToggleShortcutsCommand { get; }
+
+    public bool ShowShortcuts
+    {
+        get { return _showShortcuts; }
+        set { Set(ref _showShortcuts, value); }
+    }
+
+    /// <summary>快捷键说明（F1 弹出）。改快捷键时同步改这里。</summary>
+    public IReadOnlyList<ShortcutItem> Shortcuts { get; } = new[]
+    {
+        new ShortcutItem("Ctrl+1 … 5", "切换页面：工作台 / 字库 / 良品 / 复核 / 节点"),
+        new ShortcutItem("Ctrl+O", "打开图像（也可以拖进窗口）"),
+        new ShortcutItem("F5", "检测当前图像"),
+        new ShortcutItem("Esc", "取消正在进行的检测"),
+        new ShortcutItem("Ctrl+N", "新建空白配方"),
+        new ShortcutItem("Ctrl+Shift+O", "打开配方"),
+        new ShortcutItem("Ctrl+S", "保存配方"),
+        new ShortcutItem("Ctrl+Shift+S", "配方另存为"),
+        new ShortcutItem("拖动空白处", "画新区域"),
+        new ShortcutItem("方向键", "微调选中区域位置（Shift 改尺寸）"),
+        new ShortcutItem("Delete", "删除选中区域"),
+        new ShortcutItem("Ctrl+D", "复制选中区域"),
+        new ShortcutItem("Ctrl+滚轮", "缩放图像"),
+        new ShortcutItem("F2 / F3 / F4", "复核页：确认 OK / 确认 NG / 丢弃"),
+        new ShortcutItem("F1", "显示本说明"),
+    };
+
+    /// <summary>窗口标题：配方名（有改动加 *）。</summary>
+    public string WindowTitle
+    {
+        get { return "标签检测 Studio — " + Session.Title; }
+    }
+
+    /// <summary>顶栏配方名下面的一行：文件名，或“未保存”。</summary>
+    public string RecipeFileLine
+    {
+        get { return Session.IsDirty ? Session.RecipeFileText + " · 有未保存改动" : Session.RecipeFileText; }
+    }
 
     public string Page
     {
@@ -211,6 +256,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (ReferenceEquals(sender, Session)
+            && e.PropertyName is nameof(EditorSession.Title) or nameof(EditorSession.IsDirty) or nameof(EditorSession.RecipeFileText))
+        {
+            RaiseMany(nameof(WindowTitle), nameof(RecipeFileLine));
+        }
+
         if (!ReferenceEquals(sender, ActiveSession))
         {
             return;

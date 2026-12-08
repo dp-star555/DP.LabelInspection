@@ -337,4 +337,13 @@
         </Setter>
     </Style>
 
+    <!-- 下拉菜单按钮：外观同普通按钮（宿主可再套 HeaderButton 等样式） -->
+    <Style TargetType="ctl:MenuButton" BasedOn="{StaticResource {x:Type Button}}" />
+
+    <!-- 右键/下拉菜单 -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+
 </ResourceDictionary>

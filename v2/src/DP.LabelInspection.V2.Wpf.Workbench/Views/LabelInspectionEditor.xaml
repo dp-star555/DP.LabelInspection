@@ -4,10 +4,20 @@
              xmlns:ctl="clr-namespace:DP.LabelInspection.V2.Wpf.Controls;assembly=DP.LabelInspection.V2.Wpf.Controls"
              xmlns:vm="clr-namespace:DP.LabelInspection.V2.Wpf.Workbench.ViewModels"
              x:Name="Root" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+    <UserControl.Resources>
+        <vm:DisplayTextConverter x:Key="DisplayText" />
+        <DataTemplate x:Key="EnumItem">
+            <TextBlock Text="{Binding Converter={StaticResource DisplayText}}" />
+        </DataTemplate>
+        <Style x:Key="EnumCell" TargetType="ComboBox">
+            <Setter Property="ItemTemplate" Value="{StaticResource EnumItem}" />
+        </Style>
+    </UserControl.Resources>
     <UserControl.InputBindings>
         <KeyBinding Key="F5" Command="{Binding RunCommand}" />
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
         <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenImageCommand}" />
+        <KeyBinding Key="D" Modifiers="Control" Command="{Binding DuplicateZoneCommand}" />
     </UserControl.InputBindings>
     <Grid Margin="12">
         <Grid.ColumnDefinitions>
@@ -149,107 +159,114 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="170" />
+                            <RowDefinition Height="Auto" MinHeight="90" MaxHeight="190" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Margin="12,10,12,6">
-                            <Button DockPanel.Dock="Right" Content="删除" Command="{Binding DeleteZoneCommand}" Margin="6,0,0,0" />
-                            <Button DockPanel.Dock="Right" Content="复制" Command="{Binding DuplicateZoneCommand}" />
-                            <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="在图像空白处拖动画新区域；方向键微调，Shift 改尺寸。" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding DeleteZoneCommand}" ToolTip="删除选中区域（Delete）" Margin="2,0,0,0">
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center" /><TextBlock Text="删除" /></StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding DuplicateZoneCommand}" ToolTip="复制选中区域（Ctrl+D）">
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center" /><TextBlock Text="复制" /></StackPanel>
+                            </Button>
+                            <TextBlock Style="{StaticResource Title}" Text="{Binding ZoneCountText}" />
                         </DockPanel>
-                        <ListBox Grid.Row="1" ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone}" BorderThickness="0" Margin="6,0"
-                                 HorizontalContentAlignment="Stretch">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate DataType="{x:Type vm:ZoneItem}">
-                                    <DockPanel Margin="2,3">
-                                        <ctl:Pill DockPanel.Dock="Right" Tone="{Binding Tone}" Content="{Binding VerdictText}" />
-                                        <Ellipse Width="8" Height="8" Fill="{Binding Tone, Converter={StaticResource ToneBrush}}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="12,8">
+                        <Grid Grid.Row="1">
+                            <ListBox ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone}" BorderThickness="0" Margin="6,0"
+                                     HorizontalContentAlignment="Stretch" Visibility="{Binding HasZones, Converter={StaticResource BoolToVis}}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:ZoneItem}">
+                                        <DockPanel Margin="2,3">
+                                            <ctl:Pill DockPanel.Dock="Right" Tone="{Binding Tone}" Content="{Binding VerdictText}" />
+                                            <Ellipse Width="8" Height="8" Fill="{Binding Tone, Converter={StaticResource ToneBrush}}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Border Margin="12,0,12,8" Padding="12,10" CornerRadius="8" Background="{StaticResource Brush.PanelAlt}"
+                                    BorderBrush="{StaticResource Brush.Border}" BorderThickness="1"
+                                    Visibility="{Binding HasZones, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                <StackPanel>
+                                    <TextBlock Text="两种方式建区域：" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="① 点“自动分区”，系统找出码 / 文字 / 图形，转成可编辑区域（推荐）" />
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Text="② 在图像空白处按住左键拖动画框，再在下方设类型与内容" />
+                                    <Button Content="自动分区" Command="{Binding AutoZoneCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="12,8" BorderBrush="{StaticResource Brush.Divider}" BorderThickness="0,1,0,0">
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Caption}" Text="选中一个区域后在这里编辑。"
-                                           Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
-                                <StackPanel DataContext="{Binding SelectedZone}" IsEnabled="{Binding DataContext.IsEditable, ElementName=Root}"
+                                <TextBlock Style="{StaticResource Caption}" Text="在列表或图上选中一个区域，在这里编辑它的类型、内容和判定标准。方向键微调位置（Ctrl ×10），Shift+方向键改尺寸。"
+                                           Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" Margin="0,4,0,0" />
+                                <StackPanel DataContext="{Binding SelectedZone}" IsEnabled="{Binding DataContext.IsEditable, ElementName=Root}" ctl:FieldRow.LabelWidth="76"
                                             Visibility="{Binding DataContext.HasSelection, ElementName=Root, Converter={StaticResource BoolToVis}}">
-                                    <GroupBox Header="基本" Style="{StaticResource Section}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="72" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <TextBlock Text="名称" Style="{StaticResource FieldLabel}" />
-                                            <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,2" />
-                                            <TextBlock Grid.Row="1" Text="类型" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{x:Static vm:EditorSession.ZoneKinds}" SelectedItem="{Binding Kind}" Margin="0,2" />
-                                            <TextBlock Grid.Row="2" Text="位置" Style="{StaticResource FieldLabel}" />
-                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding RectText}" FontFamily="{StaticResource Font.Mono}" FontSize="12" Margin="0,6" />
-                                            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
-                                                <CheckBox Content="识别" IsChecked="{Binding Recognize}" Margin="0,3,16,3" />
-                                                <CheckBox Content="质量评级" IsChecked="{Binding Grade}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </GroupBox>
-                                    <GroupBox Header="内容与评级" Style="{StaticResource Section}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="72" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <TextBlock Text="固定期望" Style="{StaticResource FieldLabel}" />
-                                            <TextBox Grid.Column="1" Text="{Binding Expected, UpdateSourceTrigger=LostFocus}" Margin="0,2" ToolTip="内容固定时填写；与下发数据绑定的区域留空" />
-                                            <TextBlock Grid.Row="1" Text="正则" Style="{StaticResource FieldLabel}" />
-                                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Pattern, UpdateSourceTrigger=LostFocus}" Style="{StaticResource MonoBox}" Margin="0,2" />
-                                            <TextBlock Grid.Row="2" Text="最低等级" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{x:Static vm:EditorSession.Grades}" SelectedItem="{Binding MinGrade}" Margin="0,2" HorizontalAlignment="Left" Width="80" />
-                                            <TextBlock Grid.Row="3" Text="置信度下限" Style="{StaticResource FieldLabel}" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}" />
-                                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding MinConfidence}" Width="80" HorizontalAlignment="Left" Margin="0,2" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}" />
-                                        </Grid>
-                                    </GroupBox>
-                                    <GroupBox Header="码" Style="{StaticResource Section}" Visibility="{Binding IsCode, Converter={StaticResource BoolToVis}}">
+                                    <ctl:Section Header="基本" Summary="{Binding RectText}">
                                         <StackPanel>
-                                            <DockPanel Margin="0,2">
-                                                <TextBlock Text="码制" Style="{StaticResource FieldLabel}" Width="64" />
-                                                <ComboBox ItemsSource="{x:Static vm:EditorSession.Symbologies}" SelectedItem="{Binding Symbology}" />
-                                            </DockPanel>
-                                            <DockPanel Margin="0,2">
-                                                <TextBlock Text="码数量" Style="{StaticResource FieldLabel}" Width="64" />
-                                                <TextBox Text="{Binding ExpectedCount}" Width="60" HorizontalAlignment="Left" />
-                                            </DockPanel>
-                                            <CheckBox Content="检查静区" IsChecked="{Binding CheckQuietZone}" />
-                                            <DockPanel Margin="0,6,0,2" ToolTip="一维码宽度 / 条高，与拍摄距离无关。设置后检查横向压缩或拉伸（走纸打滑、步进不准、打印分辨率设置错）；留空不检查">
-                                                <TextBlock Text="标准宽高比" Style="{StaticResource FieldLabel}" Width="64" />
-                                                <Button DockPanel.Dock="Right" Content="用本次结果" Command="{Binding DataContext.UseAspectAsReferenceCommand, ElementName=Root}" Margin="6,0,0,0"
-                                                        ToolTip="在良品上检测一次后点这里，把测得的宽高比设为标准值" />
-                                                <TextBox Text="{Binding ReferenceAspectText, UpdateSourceTrigger=LostFocus}" />
-                                            </DockPanel>
+                                            <ctl:FieldRow Label="名称">
+                                                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="类型">
+                                                <ComboBox ItemsSource="{x:Static vm:EditorSession.ZoneKinds}" SelectedItem="{Binding Kind}" ItemTemplate="{StaticResource EnumItem}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="检查项">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <CheckBox Content="识别内容" IsChecked="{Binding Recognize}" Margin="0,3,16,3" />
+                                                    <CheckBox Content="质量评级" IsChecked="{Binding Grade}" />
+                                                </StackPanel>
+                                            </ctl:FieldRow>
                                         </StackPanel>
-                                    </GroupBox>
-                                    <GroupBox Header="文字" Style="{StaticResource Section}" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}">
+                                    </ctl:Section>
+                                    <ctl:Section Header="内容与评级" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                         <StackPanel>
-                                            <CheckBox Content="多行" IsChecked="{Binding MultiLine}" />
-                                            <DockPanel Margin="0,6,0,0">
-                                                <Button DockPanel.Dock="Right" Content="字库制作…" Command="{Binding DataContext.NavigateCommand, ElementName=Root}" CommandParameter="glyphs" />
-                                                <TextBlock Text="{Binding GlyphText}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            </DockPanel>
+                                            <ctl:FieldRow Label="固定期望" Hint="内容固定时填写；与下发数据绑定的区域留空">
+                                                <TextBox Text="{Binding Expected, UpdateSourceTrigger=LostFocus}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="正则">
+                                                <TextBox Text="{Binding Pattern, UpdateSourceTrigger=LostFocus}" Style="{StaticResource MonoBox}" ToolTip="内容格式校验，例如 ^\d{8}$；留空不校验" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="最低等级">
+                                                <ComboBox ItemsSource="{x:Static vm:EditorSession.Grades}" SelectedItem="{Binding MinGrade}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="置信度下限" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}">
+                                                <TextBox Text="{Binding MinConfidence}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
                                         </StackPanel>
-                                    </GroupBox>
-                                    <GroupBox Header="颜色" Style="{StaticResource Section}" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}}">
+                                    </ctl:Section>
+                                    <ctl:Section Header="码" Visibility="{Binding IsCode, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <ctl:FieldRow Label="码制">
+                                                <ComboBox ItemsSource="{x:Static vm:EditorSession.Symbologies}" SelectedItem="{Binding Symbology}" ItemTemplate="{StaticResource EnumItem}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="码数量">
+                                                <TextBox Text="{Binding ExpectedCount}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="">
+                                                <CheckBox Content="检查静区" IsChecked="{Binding CheckQuietZone}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="标准宽高比" Hint="一维码宽度 / 条高，与拍摄距离无关。设置后检查横向压缩或拉伸（走纸打滑、步进不准、分辨率设置错）；留空不检查">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="用本次结果" Command="{Binding DataContext.UseAspectAsReferenceCommand, ElementName=Root}" Margin="6,0,0,0"
+                                                            ToolTip="在良品上检测一次后点这里，把测得的宽高比设为标准值" />
+                                                    <TextBox Text="{Binding ReferenceAspectText, UpdateSourceTrigger=LostFocus}" />
+                                                </DockPanel>
+                                            </ctl:FieldRow>
+                                        </StackPanel>
+                                    </ctl:Section>
+                                    <ctl:Section Header="文字" Visibility="{Binding IsText, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <ctl:FieldRow Label="">
+                                                <CheckBox Content="多行" IsChecked="{Binding MultiLine}" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="字库">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="字库制作…" Command="{Binding DataContext.NavigateCommand, ElementName=Root}" CommandParameter="glyphs" Margin="6,0,0,0" />
+                                                    <TextBlock Text="{Binding GlyphText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                </DockPanel>
+                                            </ctl:FieldRow>
+                                        </StackPanel>
+                                    </ctl:Section>
+                                    <ctl:Section Header="颜色" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}}">
                                         <StackPanel>
                                             <DockPanel Margin="0,2">
                                                 <Border DockPanel.Dock="Left" Width="40" Height="40" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Brush.Border}" Margin="0,0,10,0">
@@ -259,49 +276,44 @@
                                                 </Border>
                                                 <TextBlock Text="{Binding ColorReferenceText}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
                                             </DockPanel>
-                                            <DockPanel Margin="0,4,0,2">
-                                                <TextBlock Text="允许色差 ΔE" Style="{StaticResource FieldLabel}" />
-                                                <TextBox Text="{Binding MaxDeltaE}" Width="60" HorizontalAlignment="Left" ToolTip="CIEDE2000 色差上限。肉眼刚能分辨约 2，同批印刷波动一般 3～6" />
-                                            </DockPanel>
-                                            <DockPanel Margin="0,2">
-                                                <TextBlock Text="覆盖率下限" Style="{StaticResource FieldLabel}" />
-                                                <TextBox Text="{Binding MinCoverageRatio}" Width="60" HorizontalAlignment="Left" ToolTip="有色面积不低于参考的这个比例（0～1），用于发现漏印、色块变小" />
-                                            </DockPanel>
+                                            <Button Content="采集参考颜色" Command="{Binding DataContext.CaptureColorCommand, ElementName=Root}" HorizontalAlignment="Left" Margin="0,6,0,6"
+                                                    ToolTip="以当前图上该区域的颜色为参考（请确认当前是良品）" />
+                                            <ctl:FieldRow Label="允许色差 ΔE" Hint="CIEDE2000。肉眼刚能分辨约 2，同批印刷波动一般 3～6">
+                                                <TextBox Text="{Binding MaxDeltaE}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="覆盖率下限" Hint="有色面积不低于参考的这个比例（0～1），发现漏印、色块变小">
+                                                <TextBox Text="{Binding MinCoverageRatio}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
                                             <CheckBox Content="只看彩色印刷（忽略纸面）" IsChecked="{Binding ColorInkOnly}" Margin="0,4,0,0" ToolTip="关闭后测量整块区域的平均颜色（区域整体是色块时用）" />
                                             <CheckBox Content="按纸面白做白平衡" IsChecked="{Binding ColorWhiteBalance}" ToolTip="消除光源色温、曝光变化；纸面本身是彩色时关闭" />
-                                            <Button Content="采集参考颜色" Command="{Binding DataContext.CaptureColorCommand, ElementName=Root}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                                                    ToolTip="以当前图上该区域的颜色为参考（请确认当前是良品）" />
                                             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding DataContext.ColorStatus, ElementName=Root}" />
                                             <TextBlock Style="{StaticResource Caption}" Text="颜色区可与其他区域重叠：框住要核对颜色的色块或彩色字即可，读码、识字照常由其他区域负责。" TextWrapping="Wrap" />
                                         </StackPanel>
-                                    </GroupBox>
-                                    <GroupBox Header="空白区 / 图形" Style="{StaticResource Section}" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                    </ctl:Section>
+                                    <ctl:Section Header="缺陷与参考图" Summary="{Binding AnomalyText}" Visibility="{Binding IsColor, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                         <StackPanel>
-                                            <DockPanel Margin="0,2" Visibility="{Binding IsBlank, Converter={StaticResource BoolToVis}}">
-                                                <TextBlock Text="允许污点面积" Style="{StaticResource FieldLabel}" />
-                                                <TextBox Text="{Binding MaxSpotArea}" Width="60" HorizontalAlignment="Left" />
-                                            </DockPanel>
-                                            <DockPanel Margin="0,2">
-                                                <TextBlock Text="允许缺陷面积" Style="{StaticResource FieldLabel}" />
-                                                <TextBox Text="{Binding MaxDefectArea}" Width="60" HorizontalAlignment="Left" />
-                                            </DockPanel>
+                                            <ctl:FieldRow Label="允许污点面积" Visibility="{Binding IsBlank, Converter={StaticResource BoolToVis}}">
+                                                <TextBox Text="{Binding MaxSpotArea}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
+                                            <ctl:FieldRow Label="允许缺陷面积">
+                                                <TextBox Text="{Binding MaxDefectArea}" Width="80" HorizontalAlignment="Left" />
+                                            </ctl:FieldRow>
                                             <WrapPanel Margin="0,6,0,0">
                                                 <Button Content="采集为参考图" Command="{Binding DataContext.CaptureReferenceCommand, ElementName=Root}" Margin="0,0,6,6" ToolTip="把当前图上该区域作为图形参考（请确认当前是良品）" />
-                                                <Button Content="设为定位锚点" Command="{Binding DataContext.SetAnchorCommand, ElementName=Root}" Margin="0,0,6,6" />
+                                                <Button Content="设为定位锚点" Command="{Binding DataContext.SetAnchorCommand, ElementName=Root}" Margin="0,0,6,6" ToolTip="标签位置会漂移时，用一个稳定的图形（如 Logo）做锚点，其他区域跟着它移动" />
                                                 <Button Content="良品统计模型…" Command="{Binding DataContext.NavigateCommand, ElementName=Root}" CommandParameter="training" Margin="0,0,6,6" />
                                             </WrapPanel>
-                                            <TextBlock Style="{StaticResource Caption}" Text="{Binding AnomalyText, StringFormat=良品统计模型：{0}}" />
                                         </StackPanel>
-                                    </GroupBox>
-                                    <GroupBox Header="本区域质量指标" Style="{StaticResource Section}">
+                                    </ctl:Section>
+                                    <ctl:Section Header="本区域质量指标">
                                         <StackPanel>
                                             <ctl:MetricBars ItemsSource="{Binding DataContext.SelectedMetrics, ElementName=Root}" />
-                                            <TextBlock Style="{StaticResource Caption}" Text="检测后显示。"
+                                            <TextBlock Style="{StaticResource Caption}" Text="检测（F5）后显示。"
                                                        Visibility="{Binding DataContext.SelectedMetrics.Count, ElementName=Root, Converter={StaticResource EmptyToCollapsed}, ConverterParameter=Invert}" />
                                         </StackPanel>
-                                    </GroupBox>
-                                    <GroupBox Header="逐字结果" Style="{StaticResource Section}"
-                                              Visibility="{Binding DataContext.SelectedCharacters.Count, ElementName=Root, Converter={StaticResource EmptyToCollapsed}}">
+                                    </ctl:Section>
+                                    <ctl:Section Header="逐字结果"
+                                                 Visibility="{Binding DataContext.SelectedCharacters.Count, ElementName=Root, Converter={StaticResource EmptyToCollapsed}}">
                                         <DataGrid ItemsSource="{Binding DataContext.SelectedCharacters, ElementName=Root}" AutoGenerateColumns="False" IsReadOnly="True"
                                                   HeadersVisibility="Column" MaxHeight="260" CanUserAddRows="False">
                                             <DataGrid.Columns>
@@ -318,7 +330,7 @@
                                                 <DataGridTextColumn Header="说明" Binding="{Binding Detail}" Width="*" />
                                             </DataGrid.Columns>
                                         </DataGrid>
-                                    </GroupBox>
+                                    </ctl:Section>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
@@ -344,9 +356,11 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
-                                    <DataGridComboBoxColumn Header="来源" SelectedItemBinding="{Binding Source}" ItemsSource="{x:Static vm:EditorSession.BindingSources}" Width="60" />
+                                    <DataGridComboBoxColumn Header="来源" SelectedItemBinding="{Binding Source}" ItemsSource="{x:Static vm:EditorSession.BindingSources}" Width="72"
+                                                            ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
                                     <DataGridTextColumn Header="字段/区域" Binding="{Binding SourceKey}" Width="*" />
-                                    <DataGridComboBoxColumn Header="比较" SelectedItemBinding="{Binding Match}" ItemsSource="{x:Static vm:EditorSession.MatchModes}" Width="80" />
+                                    <DataGridComboBoxColumn Header="比较" SelectedItemBinding="{Binding Match}" ItemsSource="{x:Static vm:EditorSession.MatchModes}" Width="84"
+                                                            ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
                                     <DataGridCheckBoxColumn Header="可缺" Binding="{Binding Optional}" Width="40" />
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -366,133 +380,130 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem Header="设置">
+                <TabItem Header="配方设置">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,10">
-                        <StackPanel IsEnabled="{Binding IsEditable}">
-                            <GroupBox Header="配方" Style="{StaticResource Section}">
+                        <StackPanel IsEnabled="{Binding IsEditable}" ctl:FieldRow.LabelWidth="96">
+                            <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,6" Text="常用" FontWeight="SemiBold" />
+                            <ctl:Section Header="配方" Summary="{Binding SelectedMode.Label}">
                                 <StackPanel>
-                                    <TextBox Text="{Binding RecipeName, UpdateSourceTrigger=PropertyChanged}" />
-                                    <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding ModeHint}" />
+                                    <ctl:FieldRow Label="名称">
+                                        <TextBox Text="{Binding RecipeName, UpdateSourceTrigger=PropertyChanged}" />
+                                    </ctl:FieldRow>
+                                    <ctl:FieldRow Label="分区模式" Hint="{Binding ModeHint}">
+                                        <ctl:SegmentedControl ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding SelectedMode}" DisplayMemberPath="Label" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
                                 </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="自动分区" Style="{StaticResource Section}">
+                            </ctl:Section>
+                            <ctl:Section Header="自动分区" Summary="{Binding SummaryAutoZoning}">
                                 <StackPanel>
                                     <CheckBox Content="纸面定位（只在标签纸面内找内容）" IsChecked="{Binding DetectLabelRegion}" />
                                     <CheckBox Content="褪色码结构识别" IsChecked="{Binding DetectFadedCodes}" />
-                                    <DockPanel Margin="0,4">
-                                        <TextBlock Text="杂墨面积下限" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding StrayInkArea}" Width="60" HorizontalAlignment="Left" ToolTip="0 = 按字高自适应" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,4">
-                                        <TextBlock Text="自动区最低等级" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Grades}" SelectedItem="{Binding AutoMinGrade}" Width="70" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,4">
-                                        <TextBlock Text="区域外多余对象" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" SelectedItem="{Binding UnmatchedObjectVerdict}" Width="90" HorizontalAlignment="Left" />
-                                    </DockPanel>
+                                    <ctl:FieldRow Label="自动区最低等级">
+                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Grades}" SelectedItem="{Binding AutoMinGrade}" Width="80" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
+                                    <ctl:FieldRow Label="区域外多余对象" Hint="混合模式下，人工区域以外自动找到的内容按此判定">
+                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" ItemTemplate="{StaticResource EnumItem}" SelectedItem="{Binding UnmatchedObjectVerdict}" Width="90" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
+                                    <ctl:FieldRow Label="杂墨面积下限" Hint="像素；0 = 按字高自适应">
+                                        <TextBox Text="{Binding StrayInkArea}" Width="80" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
                                 </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="几何与成像" Style="{StaticResource Section}">
+                            </ctl:Section>
+                            <ctl:Section Header="方向与成像" Summary="{Binding SummaryImaging}">
                                 <StackPanel>
                                     <CheckBox Content="自动方向（90/180/270°，记住现场方向）" IsChecked="{Binding DetectOrientation}" />
                                     <CheckBox Content="小角度纠偏（±15°）" IsChecked="{Binding Deskew}" />
                                     <CheckBox Content="噪声平滑" IsChecked="{Binding Denoise}" />
-                                    <DockPanel Margin="0,4">
-                                        <TextBlock Text="成像问题判定" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" SelectedItem="{Binding PoorImageVerdict}" Width="90" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <TextBlock Style="{StaticResource Caption}" Text="噪声、反光、低对比等成像问题单独归为“成像”，提示调相机与光源，不算印刷 NG。" />
+                                    <ctl:FieldRow Label="成像问题判定" Hint="噪声、反光、低对比等成像问题单独归为“成像”，提示调相机与光源，不算印刷 NG。">
+                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" ItemTemplate="{StaticResource EnumItem}" SelectedItem="{Binding PoorImageVerdict}" Width="90" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
                                 </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="几何矫正（可选）" Style="{StaticResource Section}">
-                                <StackPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="矫正方式" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox ItemsSource="{Binding RectifyModeOptions}" SelectedItem="{Binding SelectedRectifyMode}" DisplayMemberPath="Label" Width="110" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <StackPanel Visibility="{Binding IsCylinder, Converter={StaticResource BoolToVis}}">
-                                        <DockPanel Margin="0,2">
-                                            <TextBlock Text="圆柱轴向" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox ItemsSource="{Binding AxisOptions}" SelectedItem="{Binding SelectedAxis}" DisplayMemberPath="Label" Width="150" HorizontalAlignment="Left" />
-                                        </DockPanel>
-                                        <DockPanel Margin="0,2">
-                                            <TextBlock Text="圆柱半径 px" Style="{StaticResource FieldLabel}" />
-                                            <TextBox Text="{Binding CylinderRadius, UpdateSourceTrigger=LostFocus}" Width="70" HorizontalAlignment="Left" ToolTip="原图像素，约为图中瓶身宽度的一半；0 = 按标签宽度估计" />
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <DockPanel Margin="0,2" Visibility="{Binding IsRectifyOn, Converter={StaticResource BoolToVis}}">
-                                        <TextBlock Text="四周边距 px" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding RectifyMargin, UpdateSourceTrigger=LostFocus}" Width="60" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,4,0,0" Visibility="{Binding IsRectifyOn, Converter={StaticResource BoolToVis}}">
-                                        <Button DockPanel.Dock="Right" Content="按当前图固定尺寸" Command="{Binding FixRectifyOutputCommand}" />
-                                        <TextBlock Text="{Binding RectifyOutputText}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
-                                    </DockPanel>
-                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="{Binding GeometryText}" TextWrapping="Wrap" />
-                                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                               Text="斜拍用“透视”，瓶子/管子上的标签用“柱面”。开启后先矫正再检测，区域画在矫正后的图上；默认不矫正。" />
-                                </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="判定与超时" Style="{StaticResource Section}">
-                                <StackPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="缺少下发数据" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" SelectedItem="{Binding MissingJobDataVerdict}" Width="90" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="单区超时 ms" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding ZoneTimeoutMs}" Width="70" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="定位锚点" Style="{StaticResource Section}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding AnchorText}" TextWrapping="Wrap" />
-                                    <DockPanel Margin="0,6,0,0">
-                                        <TextBlock Text="搜索半径" Style="{StaticResource FieldLabel}" />
-                                        <Button DockPanel.Dock="Right" Content="清除锚点" Command="{Binding ClearAnchorCommand}" />
-                                        <TextBox Text="{Binding AnchorSearchRadius}" Width="60" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="良品模型与标定" Style="{StaticResource Section}">
+                            </ctl:Section>
+                            <ctl:Section Header="良品模型与标定" Summary="{Binding SummaryModels}">
                                 <StackPanel>
                                     <TextBlock Text="{Binding LabelModelText, StringFormat=整标良品模型：{0}}" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding CalibrationText, StringFormat=反射率：{0}}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                    <Button Content="良品模型 · 标定 · 评级…" Command="{Binding NavigateCommand}" CommandParameter="training" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                    <Button Content="去“良品 · 标定 · 评级”页…" Command="{Binding NavigateCommand}" CommandParameter="training" HorizontalAlignment="Left" Margin="0,8,0,0" />
                                 </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="质量趋势预警" Style="{StaticResource Section}">
+                            </ctl:Section>
+
+                            <TextBlock Style="{StaticResource Caption}" Margin="2,8,0,6" Text="高级（一般不用改，点开查看）" FontWeight="SemiBold" />
+                            <ctl:Section Header="几何矫正" Summary="{Binding SummaryRectify}" IsAdvanced="True" IsExpanded="False">
+                                <StackPanel>
+                                    <ctl:FieldRow Label="矫正方式" Hint="斜拍用“透视”，瓶子/管子上的标签用“柱面”。开启后先矫正再检测，区域画在矫正后的图上；默认不矫正。">
+                                        <ComboBox ItemsSource="{Binding RectifyModeOptions}" SelectedItem="{Binding SelectedRectifyMode}" DisplayMemberPath="Label" Width="120" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
+                                    <StackPanel Visibility="{Binding IsCylinder, Converter={StaticResource BoolToVis}}">
+                                        <ctl:FieldRow Label="圆柱轴向">
+                                            <ComboBox ItemsSource="{Binding AxisOptions}" SelectedItem="{Binding SelectedAxis}" DisplayMemberPath="Label" Width="150" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                        <ctl:FieldRow Label="圆柱半径 px" Hint="原图像素，约为图中瓶身宽度的一半；0 = 按标签宽度估计">
+                                            <TextBox Text="{Binding CylinderRadius, UpdateSourceTrigger=LostFocus}" Width="80" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding IsRectifyOn, Converter={StaticResource BoolToVis}}">
+                                        <ctl:FieldRow Label="四周边距 px">
+                                            <TextBox Text="{Binding RectifyMargin, UpdateSourceTrigger=LostFocus}" Width="80" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                        <ctl:FieldRow Label="输出尺寸" Hint="{Binding RectifyOutputText}">
+                                            <Button Content="按当前图固定尺寸" Command="{Binding FixRectifyOutputCommand}" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="{Binding GeometryText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ctl:Section>
+                            <ctl:Section Header="定位锚点" Summary="{Binding SummaryAnchor}" IsAdvanced="True" IsExpanded="False">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AnchorText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                    <ctl:FieldRow Label="搜索半径 px">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="清除锚点" Command="{Binding ClearAnchorCommand}" />
+                                            <TextBox Text="{Binding AnchorSearchRadius}" Width="80" HorizontalAlignment="Left" />
+                                        </DockPanel>
+                                    </ctl:FieldRow>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="设置方法：在“区域”页选中一个图形区，点“设为定位锚点”。标签位置固定时可不设。" />
+                                </StackPanel>
+                            </ctl:Section>
+                            <ctl:Section Header="判定与超时" Summary="{Binding SummaryPolicy}" IsAdvanced="True" IsExpanded="False">
+                                <StackPanel>
+                                    <ctl:FieldRow Label="缺少下发数据">
+                                        <ComboBox ItemsSource="{x:Static vm:EditorSession.Verdicts}" ItemTemplate="{StaticResource EnumItem}" SelectedItem="{Binding MissingJobDataVerdict}" Width="90" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
+                                    <ctl:FieldRow Label="单区超时 ms">
+                                        <TextBox Text="{Binding ZoneTimeoutMs}" Width="80" HorizontalAlignment="Left" />
+                                    </ctl:FieldRow>
+                                </StackPanel>
+                            </ctl:Section>
+                            <ctl:Section Header="质量趋势预警" Summary="{Binding SummaryTrend}" IsAdvanced="True" IsExpanded="False">
                                 <StackPanel>
                                     <CheckBox Content="记录趋势，打印质量下滑时提前预警" IsChecked="{Binding TrendEnabled}" />
-                                    <DockPanel Margin="0,4,0,2">
-                                        <TextBlock Text="基线张数" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding TrendBaselineCount}" Width="60" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="最近张数" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding TrendWindow}" Width="60" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="下降报警(级)" Style="{StaticResource FieldLabel}" />
-                                        <TextBox Text="{Binding TrendDropGrades}" Width="60" HorizontalAlignment="Left" />
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding TrendStatus}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                    <Button Content="重置基线…" Command="{Binding ResetTrendCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
-                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                    <StackPanel IsEnabled="{Binding TrendEnabled}">
+                                        <ctl:FieldRow Label="基线张数">
+                                            <TextBox Text="{Binding TrendBaselineCount}" Width="80" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                        <ctl:FieldRow Label="最近张数">
+                                            <TextBox Text="{Binding TrendWindow}" Width="80" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                        <ctl:FieldRow Label="下降报警(级)">
+                                            <TextBox Text="{Binding TrendDropGrades}" Width="80" HorizontalAlignment="Left" />
+                                        </ctl:FieldRow>
+                                        <TextBlock Text="{Binding TrendStatus}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        <Button Content="重置基线…" Command="{Binding ResetTrendCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Text="开机或重置后的前 N 张作为基线；最近 N 张的平均比基线下降、接近下限或宽高比漂移时，在结果表“趋势”里提示（不改变本张判定）。成像有问题的图不计入。" />
                                 </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="复核队列" Style="{StaticResource Section}" Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}">
+                            </ctl:Section>
+                            <ctl:Section Header="复核队列" Summary="{Binding SummaryReviewQueue}" IsAdvanced="True" IsExpanded="False"
+                                         Visibility="{Binding IsAppMode, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
                                     <CheckBox Content="判“复核”的图自动进入复核队列" IsChecked="{Binding AutoQueueReview}" />
-                                    <CheckBox Content="NG 也进入（核对误判）" IsChecked="{Binding QueueFailToo}" />
-                                    <Button Content="打开复核…" Command="{Binding NavigateCommand}" CommandParameter="review" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                    <CheckBox Content="NG 也进入（核对误判）" IsChecked="{Binding QueueFailToo}" IsEnabled="{Binding AutoQueueReview}" />
+                                    <Button Content="打开复核页…" Command="{Binding NavigateCommand}" CommandParameter="review" HorizontalAlignment="Left" Margin="0,8,0,0" />
                                     <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
                                                Text="人工确认过的样本组成样本库：改配方或阈值后一键回归，看有没有误判、漏判。" />
                                 </StackPanel>
-                            </GroupBox>
+                            </ctl:Section>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
