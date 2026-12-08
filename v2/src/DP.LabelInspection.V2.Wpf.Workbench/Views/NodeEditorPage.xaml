@@ -25,25 +25,16 @@
     </UserControl.Resources>
     <DockPanel>
         <!-- 顶部：节点标题与文件操作 -->
-        <Border DockPanel.Dock="Top" Background="White" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,0,0,1" Padding="16,10">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Content="从工作台导入配方" Command="{Binding ImportFromWorkbenchCommand}" Margin="0,0,6,0"
-                            ToolTip="把工作台当前配方复制为节点配方（之后两边独立）" />
-                    <Button Content="复制到工作台" Command="{Binding ExportToWorkbenchCommand}" Margin="0,0,12,0"
-                            ToolTip="把节点配方复制回工作台，继续用字库制作 / 良品训练调整" />
-                    <Button Content="打开…" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
-                    <Button Content="另存为…" Command="{Binding SaveAsCommand}" />
-                </StackPanel>
-                <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="20" VerticalAlignment="Center" Foreground="{StaticResource Brush.Accent}" Margin="0,0,10,0" />
-                <StackPanel>
-                    <TextBlock Style="{StaticResource Title}">
-                        <Run Text="标签检测节点 · " /><Run Text="{Binding Title, Mode=OneWay}" />
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource Caption}" Text="{Binding PathText}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
+        <ctl:PageHeader DockPanel.Dock="Top" Icon="&#xE8F1;" Title="{Binding Title, StringFormat=标签检测节点 · {0}}" Description="{Binding PathText}">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="从工作台导入配方" Command="{Binding ImportFromWorkbenchCommand}" Margin="0,0,6,0"
+                        ToolTip="把工作台当前配方复制为节点配方（之后两边独立）" />
+                <Button Content="复制到工作台" Command="{Binding ExportToWorkbenchCommand}" Margin="0,0,12,0"
+                        ToolTip="把节点配方复制回工作台，继续用字库制作 / 良品训练调整" />
+                <Button Content="打开…" Command="{Binding OpenCommand}" Margin="0,0,6,0" ToolTip="打开节点配置包" />
+                <Button Content="另存为…" Command="{Binding SaveAsCommand}" ToolTip="把节点配置包另存到其他位置" />
+            </StackPanel>
+        </ctl:PageHeader>
 
         <!-- 底部：摘要 / 校验 / 应用 -->
         <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,0,0" Padding="16,8">

@@ -362,43 +362,57 @@
 
                 <TabItem Header="数据绑定">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,10">
-                        <StackPanel IsEnabled="{Binding IsEditable}">
-                            <DockPanel Margin="0,0,0,6">
-                                <Button DockPanel.Dock="Right" Content="删除" Command="{Binding RemoveBindingCommand}" Margin="6,0,0,0" />
-                                <Button DockPanel.Dock="Right" Content="添加绑定" Command="{Binding AddBindingCommand}" />
-                                <TextBlock Style="{StaticResource Title}" Text="绑定规则" />
-                            </DockPanel>
-                            <DataGrid ItemsSource="{Binding Bindings}" SelectedItem="{Binding SelectedBinding}" AutoGenerateColumns="False" CanUserAddRows="False"
-                                      HeadersVisibility="Column" MinHeight="120" MaxHeight="260" FontSize="12">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="70" />
-                                    <DataGridTemplateColumn Header="目标区域" Width="90">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <ComboBox ItemsSource="{Binding DataContext.ZoneIdsForBinding, ElementName=Root}" SelectedItem="{Binding TargetZoneId, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" />
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                    <DataGridComboBoxColumn Header="来源" SelectedItemBinding="{Binding Source}" ItemsSource="{x:Static vm:EditorSession.BindingSources}" Width="72"
-                                                            ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
-                                    <DataGridTextColumn Header="字段/区域" Binding="{Binding SourceKey}" Width="*" />
-                                    <DataGridComboBoxColumn Header="比较" SelectedItemBinding="{Binding Match}" ItemsSource="{x:Static vm:EditorSession.MatchModes}" Width="84"
-                                                            ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
-                                    <DataGridCheckBoxColumn Header="可缺" Binding="{Binding Optional}" Width="40" />
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,14" Text="目标选“(自动配对)”时，按内容在自动分区结果里找最匹配的对象。来源为区域时做两个区域之间的交叉校验（如人读文字与条码）。" />
-
-                            <TextBlock Style="{StaticResource Title}" Text="下发数据" Margin="0,0,0,6" />
-                            <TextBox Text="{Binding JobText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="96" VerticalContentAlignment="Top" Style="{StaticResource MonoBox}" />
-                            <DockPanel Margin="0,6">
-                                <TextBlock Text="编号" Style="{StaticResource FieldLabel}" />
-                                <Button DockPanel.Dock="Right" Content="清空队列" Command="{Binding ClearQueueCommand}" Margin="6,0,0,0" />
-                                <Button DockPanel.Dock="Right" Content="下发到队列" Command="{Binding EnqueueJobCommand}" Margin="6,0,0,0" />
-                                <TextBox Text="{Binding JobId, UpdateSourceTrigger=PropertyChanged}" />
-                            </DockPanel>
-                            <CheckBox Content="检测时从队列取数据（按先进先出，过期自动跳过）" IsChecked="{Binding UseQueue}" />
-                            <ListBox ItemsSource="{Binding QueueItems}" Height="90" Margin="0,6,0,0" FontSize="12" />
+                        <StackPanel IsEnabled="{Binding IsEditable}" ctl:FieldRow.LabelWidth="56">
+                            <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,8"
+                                       Text="把产线下发的数据（批号、序列号等）和区域对应起来，检测时自动核对内容；内容固定的区域在“区域”页填“固定期望”即可，不用绑定。" />
+                            <ctl:Section Header="绑定规则" Summary="{Binding BindingCountText}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Button Content="添加绑定" Command="{Binding AddBindingCommand}" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource GhostButton}" Content="删除选中" Command="{Binding RemoveBindingCommand}" />
+                                    </StackPanel>
+                                <DataGrid ItemsSource="{Binding Bindings}" SelectedItem="{Binding SelectedBinding}" AutoGenerateColumns="False" CanUserAddRows="False"
+                                          HeadersVisibility="Column" MinHeight="120" MaxHeight="260" FontSize="12">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="70" />
+                                        <DataGridTemplateColumn Header="目标区域" Width="90">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <ComboBox ItemsSource="{Binding DataContext.ZoneIdsForBinding, ElementName=Root}" SelectedItem="{Binding TargetZoneId, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridComboBoxColumn Header="来源" SelectedItemBinding="{Binding Source}" ItemsSource="{x:Static vm:EditorSession.BindingSources}" Width="72"
+                                                                ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
+                                        <DataGridTextColumn Header="字段/区域" Binding="{Binding SourceKey}" Width="*" />
+                                        <DataGridComboBoxColumn Header="比较" SelectedItemBinding="{Binding Match}" ItemsSource="{x:Static vm:EditorSession.MatchModes}" Width="84"
+                                                                ElementStyle="{StaticResource EnumCell}" EditingElementStyle="{StaticResource EnumCell}" />
+                                        <DataGridCheckBoxColumn Header="可缺" Binding="{Binding Optional}" Width="40" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="目标选“(自动配对)”时，按内容在自动分区结果里找最匹配的对象。来源为“区域”时做两个区域之间的交叉校验（如人读文字与条码）。" />
+                                </StackPanel>
+                            </ctl:Section>
+                            <ctl:Section Header="下发数据（试运行）" Summary="{Binding JobId}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,4" Text="每行一个“字段=值”（# 开头为注释），检测时按绑定规则核对。" />
+                                    <TextBox Text="{Binding JobText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="96" VerticalContentAlignment="Top" Style="{StaticResource MonoBox}" />
+                                    <ctl:FieldRow Label="编号" Margin="0,6,0,3">
+                                        <TextBox Text="{Binding JobId, UpdateSourceTrigger=PropertyChanged}" />
+                                    </ctl:FieldRow>
+                                </StackPanel>
+                            </ctl:Section>
+                            <ctl:Section Header="下发队列" IsAdvanced="True" IsExpanded="False" Summary="{Binding QueueItems.Count, StringFormat=排队 {0} 条}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="下发到队列" Command="{Binding EnqueueJobCommand}" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource GhostButton}" Content="清空队列" Command="{Binding ClearQueueCommand}" />
+                                    </StackPanel>
+                                    <CheckBox Content="检测时从队列取数据（先进先出，过期自动跳过）" IsChecked="{Binding UseQueue}" Margin="0,6,0,0" />
+                                    <ListBox ItemsSource="{Binding QueueItems}" Height="90" Margin="0,6,0,0" FontSize="12" />
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="模拟产线：数据先下发、图像后到，按顺序一一对应。" />
+                                </StackPanel>
+                            </ctl:Section>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
@@ -531,35 +545,36 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem Header="引擎">
+                <TabItem Header="识别引擎">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,10">
                         <StackPanel>
-                            <GroupBox Header="飞桨 OCR（ONNX）" Style="{StaticResource Section}">
-                                <StackPanel>
-                                    <TextBlock Text="识别模型 rec.onnx" Style="{StaticResource Caption}" />
-                                    <DockPanel Margin="0,2,0,8">
-                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseRecCommand}" Width="32" Margin="6,0,0,0" />
-                                        <TextBox Text="{Binding RecModelPath, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
-                                    <TextBlock Text="字典 dict.txt（模型内含字典可留空）" Style="{StaticResource Caption}" />
-                                    <DockPanel Margin="0,2,0,8">
-                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseDictCommand}" Width="32" Margin="6,0,0,0" />
-                                        <TextBox Text="{Binding RecDictPath, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
-                                    <TextBlock Text="检测模型 det.onnx（可选，用于自动分区）" Style="{StaticResource Caption}" />
-                                    <DockPanel Margin="0,2,0,8">
-                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseDetCommand}" Width="32" Margin="6,0,0,0" />
-                                        <TextBox Text="{Binding DetModelPath, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
-                                    <Button Content="加载模型" Command="{Binding LoadModelsCommand}" HorizontalAlignment="Left" />
-                                </StackPanel>
-                            </GroupBox>
-                            <GroupBox Header="状态" Style="{StaticResource Section}">
+                            <ctl:Section Header="状态">
                                 <StackPanel>
                                     <TextBlock Text="{Binding EngineStatus}" TextWrapping="Wrap" />
                                     <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="{Binding GlyphDirectory, StringFormat=字库目录：{0}}" />
                                 </StackPanel>
-                            </GroupBox>
+                            </ctl:Section>
+                            <ctl:Section Header="飞桨 OCR 模型（ONNX）">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,6" Text="程序目录 models\ 下有 rec.onnx / dict.txt（可选 det.onnx）时会自动加载，一般不用在这里设。" />
+                                    <TextBlock Text="识别模型 rec.onnx" Style="{StaticResource Caption}" />
+                                    <DockPanel Margin="0,2,0,8">
+                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseRecCommand}" Width="32" Margin="6,0,0,0" ToolTip="浏览" />
+                                        <TextBox Text="{Binding RecModelPath, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DockPanel>
+                                    <TextBlock Text="字典 dict.txt（模型内含字典可留空）" Style="{StaticResource Caption}" />
+                                    <DockPanel Margin="0,2,0,8">
+                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseDictCommand}" Width="32" Margin="6,0,0,0" ToolTip="浏览" />
+                                        <TextBox Text="{Binding RecDictPath, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DockPanel>
+                                    <TextBlock Text="检测模型 det.onnx（可选，用于自动分区）" Style="{StaticResource Caption}" />
+                                    <DockPanel Margin="0,2,0,8">
+                                        <Button DockPanel.Dock="Right" Content="…" Command="{Binding BrowseDetCommand}" Width="32" Margin="6,0,0,0" ToolTip="浏览" />
+                                        <TextBox Text="{Binding DetModelPath, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DockPanel>
+                                    <Button Style="{StaticResource PrimaryButton}" Content="加载模型" Command="{Binding LoadModelsCommand}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </ctl:Section>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

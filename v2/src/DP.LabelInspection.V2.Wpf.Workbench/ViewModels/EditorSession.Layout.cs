@@ -19,7 +19,7 @@ public sealed partial class EditorSession
     {
         nameof(SummaryAutoZoning), nameof(SummaryImaging), nameof(SummaryRectify), nameof(SummaryAnchor),
         nameof(SummaryPolicy), nameof(SummaryModels), nameof(SummaryTrend), nameof(SummaryReviewQueue),
-        nameof(ZoneCountText), nameof(HasZones), nameof(GuideSteps), nameof(BindingCountText),
+        nameof(ZoneCountText), nameof(HasZones), nameof(BindingCountText),
     };
 
     private bool _raisingLayout;
@@ -187,6 +187,15 @@ public sealed partial class EditorSession
                 ToolTip = "保存配方（Ctrl+S）",
             },
         };
+        _raisingLayout = true;
+        try
+        {
+            Raise(nameof(GuideSteps));
+        }
+        finally
+        {
+            _raisingLayout = false;
+        }
     }
 
     private static readonly HashSet<string> GuideSources = new()
@@ -197,7 +206,7 @@ public sealed partial class EditorSession
 
     private void OnLayoutSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_raisingLayout || e.PropertyName == null || Array.IndexOf(SummaryNames, e.PropertyName) >= 0)
+        if (_raisingLayout || e.PropertyName == null)
         {
             return;
         }
@@ -216,6 +225,7 @@ public sealed partial class EditorSession
         RaiseLayout();
     }
 
+    /// <summary>刷新摘要文字。步骤条只在 <see cref="RebuildGuide"/> 换了新列表时通知，避免每次属性变化都重建。</summary>
     private void RaiseLayout()
     {
         _raisingLayout = true;

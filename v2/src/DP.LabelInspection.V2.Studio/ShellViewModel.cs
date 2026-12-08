@@ -87,7 +87,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         new ShortcutItem("Ctrl+S", "保存配方"),
         new ShortcutItem("Ctrl+Shift+S", "配方另存为"),
         new ShortcutItem("拖动空白处", "画新区域"),
-        new ShortcutItem("方向键", "微调选中区域位置（Shift 改尺寸）"),
+        new ShortcutItem("方向键", "微调选中区域（Ctrl ×10，Shift 改尺寸）"),
         new ShortcutItem("Delete", "删除选中区域"),
         new ShortcutItem("Ctrl+D", "复制选中区域"),
         new ShortcutItem("Ctrl+滚轮", "缩放图像"),

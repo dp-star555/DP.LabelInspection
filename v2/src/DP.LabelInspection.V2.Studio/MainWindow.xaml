@@ -135,13 +135,16 @@
                         </ToggleButton.Template>
                     </ToggleButton>
                     <Popup IsOpen="{Binding ShowShortcuts}" PlacementTarget="{Binding ElementName=HelpToggle}" Placement="Bottom" HorizontalOffset="-300"
-                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                           StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
                         <Border Background="White" BorderBrush="{StaticResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="16,12" Width="330" Margin="0,6,8,8">
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.18" />
                             </Border.Effect>
                             <StackPanel>
-                                <TextBlock Text="快捷键" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="关闭  F1" Command="{Binding ToggleShortcutsCommand}" MinHeight="24" Padding="6,0" />
+                                    <TextBlock Text="快捷键" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                                </DockPanel>
                                 <ItemsControl ItemsSource="{Binding Shortcuts}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
