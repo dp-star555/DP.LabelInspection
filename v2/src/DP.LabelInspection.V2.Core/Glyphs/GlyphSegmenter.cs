@@ -34,8 +34,7 @@ public static class GlyphSegmenter
     {
         ImageRect r = line.ClampTo(image.Width, image.Height);
         GrayImage crop = image.Crop(r);
-        int t = Thresholding.Otsu(Thresholding.Histogram(crop));
-        BinaryMask ink = Thresholding.Global(crop, t);
+        BinaryMask ink = Thresholding.TextLine(crop);
         List<Blob> blobs = ConnectedComponents.Find(ink, 1, out int[] labels);
         if (blobs.Count == 0)
         {

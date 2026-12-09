@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DP.LabelInspection.V2.Engines.ZXing;
@@ -139,5 +140,59 @@ public class CharacterQualityTests
         var units = CharacterAligner.Align(blocks, new[] { "A", "川", "B" });
         Assert.Equal(3, units.Count);
         Assert.All(units, u => Assert.Equal(EAlignOp.Match, u.Op));
+    }
+
+    [Fact]
+    public async Task Punctuation_in_known_text_is_not_a_spot()
+    {
+        // 冒号的两个点远小于正常字符：内容里有冒号时不算飞墨/杂点，不应把等级拉低。
+        GrayImage img = LabelFactory.Blank(600, 200);
+        ImageRect r = BitmapFont.Draw(img, "AB 12", 60, 60, Scale);
+        LabelFactory.FillRect(img, new ImageRect(126, 70, 4, 4), 20);
+        LabelFactory.FillRect(img, new ImageRect(126, 86, 4, 4), 20);
+        LabelFactory.AddNoise(img, 4, 7);
+        ZoneResult z = await Run(img, r, "AB:12", recognize: false);
+        Assert.DoesNotContain(z.Findings, f => f.Code == "text_spot");
+        Assert.True(z.Quality!.Metrics.Single(m => m.Key == "spots").Grade >= 3.5);
+        Assert.NotEqual(EVerdict.Fail, z.Verdict);
+    }
+
+    [Fact]
+    public void Aligner_sizes_cjk_by_cjk_height_in_mixed_lines()
+    {
+        // “批次号20241208”：数字多，块高中位数是数字高；左右结构的中文字切成两半时仍应整字配对，不出现多印/漏印。
+        var blocks = new List<ImageRect>
+        {
+            new(49, 0, 15, 37), new(66, 0, 22, 37), // 批 = 扌 + 比
+            new(90, 0, 10, 36), new(102, 0, 24, 37), // 次 = 冫 + 欠
+            new(129, 0, 37, 36), // 号
+        };
+        for (int i = 0; i < 8; i++)
+        {
+            blocks.Add(new ImageRect(170 + 24 * i, 8, 20, 28));
+        }
+
+        var units = CharacterAligner.Align(blocks, new[] { "批", "次", "号", "2", "0", "2", "4", "1", "2", "0", "8" });
+        Assert.Equal(11, units.Count);
+        Assert.All(units, u => Assert.Equal(EAlignOp.Match, u.Op));
+        Assert.Equal(2, units[0].Blocks.Length);
+    }
+
+    [Fact]
+    public void Hyphen_does_not_swallow_neighbouring_pieces()
+    {
+        // “1-0”里“0”被竖向白线断开：断开的左半块不能并进紧挨着的“-”。
+        // 实测几何（DejaVu Serif Bold 40px “31-0042”）。
+        var blocks = new[]
+        {
+            new ImageRect(202, 0, 22, 30), new ImageRect(232, 0, 19, 30), new ImageRect(257, 13, 12, 5),
+            new ImageRect(273, 0, 10, 30), new ImageRect(287, 0, 10, 30), new ImageRect(301, 0, 24, 30),
+            new ImageRect(329, 0, 24, 30), new ImageRect(358, 0, 21, 30),
+        };
+        var units = CharacterAligner.Align(blocks, new[] { "3", "1", "-", "0", "0", "4", "2" });
+        AlignedUnit dash = units.Single(u => u.Chars.SequenceEqual(new[] { 2 }));
+        Assert.Equal(EAlignOp.Match, dash.Op);
+        Assert.Single(dash.Blocks);
+        Assert.Contains(units, u => u.Op == EAlignOp.Broken && u.Chars.SequenceEqual(new[] { 3 }));
     }
 }

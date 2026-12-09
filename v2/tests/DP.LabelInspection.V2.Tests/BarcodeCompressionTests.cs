@@ -80,6 +80,31 @@ public class BarcodeCompressionTests
     }
 
     [Fact]
+    public void Illumination_ramp_does_not_change_measured_width()
+    {
+        // 光照从左到右降到一半：全局阈值会把偏暗一侧的静区算进条码，宽度变大被误报“拉伸”。
+        double reference = Grade(3, null, new()).Metrics.Single(m => m.Key == "symbol_aspect").Value;
+        GrayImage img = LabelFactory.Blank();
+        ImageRect r = DrawScaled(img, "AB12345678", 100, 100, 3, 90);
+        ImageRect zone = r.Inflate(40, 4);
+        for (int y = 0; y < img.Height; y++)
+        {
+            for (int x = 0; x < img.Width; x++)
+            {
+                double t = Math.Clamp((x - zone.X) / (double)zone.Width, 0, 1);
+                img[x, y] = (byte)(img[x, y] * (1 - 0.55 * t));
+            }
+        }
+
+        var findings = new List<Finding>();
+        QualityResult q = new LinearBarcodeGrader { ReferenceAspect = reference }.Grade(img, zone, true, EBarcodeSymbology.Code128, true, findings);
+        QualityMetric dev = q.Metrics.Single(m => m.Key == "width_deviation");
+        _out.WriteLine($"{dev.Value:F4} {dev.Note}");
+        Assert.True(dev.Value < 0.02);
+        Assert.DoesNotContain(findings, f => f.Code is "barcode_compressed" or "barcode_stretched");
+    }
+
+    [Fact]
     public void Compressed_barcode_is_reported_against_reference_aspect()
     {
         double reference = Grade(3, null, new()).Metrics.Single(m => m.Key == "symbol_aspect").Value;

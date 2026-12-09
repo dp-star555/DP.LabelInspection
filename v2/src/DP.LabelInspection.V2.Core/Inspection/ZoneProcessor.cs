@@ -168,7 +168,8 @@ internal sealed class ZoneProcessor
         if ((tasks & EZoneTasks.Grade) != 0)
         {
             ct.ThrowIfCancellationRequested();
-            result.Quality = new TextPrintGrader(_grading).Grade(image, lines, charConf, result.Findings, result.Characters);
+            string? known = result.Recognition is { Reliable: true } rec2 ? rec2.Text : zone.Content.Expected;
+            result.Quality = new TextPrintGrader(_grading) { KnownText = known }.Grade(image, lines, charConf, result.Findings, result.Characters);
             AnalyzeCharacters(image, zone, rect, lines, charConf, result);
         }
     }
@@ -354,7 +355,7 @@ internal sealed class ZoneProcessor
 
         var causes = new List<string>();
         QualityMetric? width = q.Metrics.FirstOrDefault(m => m.Key == "width_deviation");
-        if (width != null && width.Grade < 2.5)
+        if (width != null && width.Applicable && width.Grade < 2.5)
         {
             causes.Add(width.Note ?? "横向尺寸偏差大");
         }

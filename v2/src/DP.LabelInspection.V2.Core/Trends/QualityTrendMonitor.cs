@@ -270,10 +270,22 @@ public sealed class QualityTrendMonitor
 
         if (overall && current > limit && TrySlope(s.Recent, out double slope, out double tStat) && slope < 0 && tStat <= -3 && drop >= t.DropGrades / 3)
         {
-            double labels = (current - limit) / -slope;
+            // 窗口短、噪声大时斜率估计偏陡，直接外推会把"几千张后"报成"一百多张后"。
+            // 用斜率置信区间靠平缓的一端（slope + 2·se）外推：预测张数只会偏多不会偏少，宁可晚报也不谎报。
+            double se = slope / tStat;
+            double conservative = slope + 2 * Math.Abs(se);
+            if (conservative >= 0)
+            {
+                return null;
+            }
+
+            double labels = (current - limit) / -conservative;
             if (labels <= t.ForecastLabels)
             {
-                return new TrendAlert { Kind = ETrendAlertKind.Forecast, Baseline = baseline, Current = current, Samples = n, LabelsToLimit = Math.Round(labels), Message = $"持续下滑，按当前速度约 {labels:F0} 张后低于 {Letter(limit + 0.5)}（最近平均 {current:F2}）" };
+                // 下滑常常越来越快（墨色变淡到一定程度后等级掉得更快），点估计只作参考，消息里给出区间。
+                double soonest = (current - limit) / -(slope - 2 * Math.Abs(se));
+                double likely = (current - limit) / -slope;
+                return new TrendAlert { Kind = ETrendAlertKind.Forecast, Baseline = baseline, Current = current, Samples = n, LabelsToLimit = Math.Round(likely), Message = $"持续下滑，按当前趋势约 {soonest:F0}–{labels:F0} 张后低于 {Letter(limit + 0.5)}（最近平均 {current:F2}），下滑可能加速，尽早处理" };
             }
         }
 

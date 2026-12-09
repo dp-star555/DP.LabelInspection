@@ -128,6 +128,15 @@ public static class CharacterAligner
 
         double gap = gaps.Count > 0 ? ImageOps.Median(gaps.ToArray()) : Math.Max(1, 0.15 * medH);
 
+        // 中日韩字比数字/字母高（约 1.3 倍）：混排时块高中位数由数字决定，按它估中文字宽会偏窄，
+        // 左右结构的字（批、次）的半边就会被当成整字。宽字按行内较高的块（90 分位）估计。
+        double wideH = medH;
+        if (n > 0)
+        {
+            double[] hs = blocks.Select(b => (double)b.Height).OrderBy(v => v).ToArray();
+            wideH = Math.Max(medH, hs[Math.Min(hs.Length - 1, (int)(0.9 * hs.Length))]);
+        }
+
         // 期望字宽与期望块数。
         var refImgs = ids.Select(id => reference?.Invoke(id)).ToArray();
         double refScale = 0;
@@ -148,7 +157,7 @@ public static class CharacterAligner
             {
                 if (IsWide(id))
                 {
-                    wideSum += 0.9 * medH;
+                    wideSum += 0.9 * wideH;
                 }
                 else
                 {
@@ -173,7 +182,7 @@ public static class CharacterAligner
             }
             else
             {
-                widths[j] = PriorWidth(ids[j], unit, medH);
+                widths[j] = PriorWidth(ids[j], unit, wideH);
                 parts[j] = PriorParts(ids[j]);
             }
         }
@@ -366,6 +375,11 @@ public static class CharacterAligner
             return 0.45 * medianWidth;
         }
 
+        if ("-/()[]{}\\".IndexOf(c) >= 0)
+        {
+            return 0.65 * medianWidth;
+        }
+
         if ("mwMW".IndexOf(c) >= 0)
         {
             return 1.3 * medianWidth;
@@ -374,12 +388,16 @@ public static class CharacterAligner
         return medianWidth;
     }
 
-    /// <summary>没有字库时允许的块数：字母数字为 1，中日韩字和符号最多 4（本来就可能由几块组成）。</summary>
+    /// <summary>
+    /// 没有字库时允许的块数：ASCII 字母数字和常见标点为 1（i、j、:、; 的点按横向重叠已并入同一块），
+    /// 双引号、百分号为 2；中日韩字和其它符号最多 4（本来就可能由几块组成）。
+    /// 标点若也按 4 块放行，衬线粗体里紧挨着的 “-” 会把右邻字的半边（断笔）或整个字（漏印错位）吞进来。
+    /// </summary>
     internal static int PriorParts(string id)
     {
-        if (id.Length == 1 && char.IsAsciiLetterOrDigit(id[0]))
+        if (id.Length == 1 && id[0] < 128)
         {
-            return 1;
+            return id[0] is '"' or '%' ? 2 : 1;
         }
 
         return 4;
