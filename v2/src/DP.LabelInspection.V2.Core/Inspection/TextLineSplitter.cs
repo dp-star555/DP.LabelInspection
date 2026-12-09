@@ -12,7 +12,8 @@ public static class TextLineSplitter
         ImageRect r = zone.ClampTo(image.Width, image.Height);
         GrayImage crop = image.Crop(r);
         int t = Thresholding.Otsu(Thresholding.Histogram(crop));
-        BinaryMask ink = Thresholding.Global(crop, t);
+        // 细小墨点（底材麻点、灰尘）不参与切行和定范围，否则行高会被撑到整个区域。
+        BinaryMask ink = Specks.Remove(Thresholding.Global(crop, t));
         var rows = new int[crop.Height];
         for (int y = 0; y < crop.Height; y++)
         {

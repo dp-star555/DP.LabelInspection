@@ -67,7 +67,9 @@ public sealed class TextPrintGrader
             }
 
             contrasts.Add(_p.Reflectance(bgMean) - _p.Reflectance(inkMean));
-            List<Blob> blobs = ConnectedComponents.Find(ink, 1, out _);
+            // 点阵字：按连点后的块分字，笔画测量仍用原墨迹（CharMask 取落在字块范围内的原墨迹）。
+            BinaryMask joined = DotMatrix.Join(ink, out int dotKernel);
+            List<Blob> blobs = ConnectedComponents.Find(joined, 1, out _);
             if (blobs.Count == 0)
             {
                 continue;
@@ -79,8 +81,10 @@ public sealed class TextPrintGrader
                 continue;
             }
 
-            double medianArea = ImageOps.Median(chars.Select(c => (double)c.Area).ToArray());
-            double medianHeight = ImageOps.Median(chars.Select(c => (double)c.Bounds.Height).ToArray());
+            // 字的面积/高度参考只用主体墨块：麻点多的时候中位数会落在麻点上。
+            List<CharGroup> body = MainGroups(chars, blobs);
+            double medianArea = ImageOps.Median(body.Select(c => (double)c.Area).ToArray());
+            double medianHeight = ImageOps.Median(body.Select(c => (double)c.Bounds.Height).ToArray());
             float[] dt = DistanceTransform.Compute(ink);
             (float[] gx, float[] gy) = Gradient.Sobel(crop);
             double contrastPx = Math.Max(1, bgMean - inkMean);
@@ -238,16 +242,38 @@ public sealed class TextPrintGrader
     }
 
     /// <summary>按水平投影重叠把连通域合并为字符（兼容 i、j、中文偏旁等多部件字符）。</summary>
+    /// <summary>不是细小墨点的字块（全是细小墨点时返回全部）。</summary>
+    internal static List<CharGroup> MainGroups(List<CharGroup> chars, List<Blob> blobs)
+    {
+        double h = Specks.ReferenceHeight(blobs);
+        double lim = Math.Max(2, 0.2 * h);
+        List<CharGroup> body = chars.Where(c => c.Bounds.Width >= lim || c.Bounds.Height >= lim).ToList();
+        return body.Count > 0 ? body : chars;
+    }
+
     internal static List<CharGroup> GroupCharacters(List<Blob> blobs, int lineHeight)
     {
         var groups = new List<CharGroup>();
+        double refH = Specks.ReferenceHeight(blobs);
         foreach (Blob b in blobs.OrderBy(b => b.Bounds.X))
         {
             CharGroup? target = null;
+            // 细小墨点只并入上下紧挨着的字（i、j 的点）或上下对齐的另一个小点（冒号的两点），离得远的麻点自成一块，不把字的外接框撑高。
+            bool speck = Specks.IsSpeck(b, refH);
             foreach (CharGroup g in groups)
             {
                 int overlap = Math.Min(g.Bounds.Right, b.Bounds.Right) - Math.Max(g.Bounds.X, b.Bounds.X);
                 int minW = Math.Min(g.Bounds.Width, b.Bounds.Width);
+                bool smallGroup = g.Bounds.Width < 0.4 * refH && g.Bounds.Height < 0.4 * refH;
+                if (speck && !smallGroup)
+                {
+                    int vgap = Math.Max(g.Bounds.Y - b.Bounds.Bottom, b.Bounds.Y - g.Bounds.Bottom);
+                    if (vgap > Math.Max(2, 0.15 * refH))
+                    {
+                        continue;
+                    }
+                }
+
                 if (overlap > 0 && overlap >= 0.5 * minW)
                 {
                     target = g;

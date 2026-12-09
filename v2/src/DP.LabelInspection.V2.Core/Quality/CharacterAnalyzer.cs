@@ -56,6 +56,14 @@ public sealed class CharacterAnalyzer
                 {
                     case EAlignOp.Touching:
                         target.Structure = ECharDefect.Touching;
+                        double junction = u.Blocks.Length == 1 ? JunctionStrength(line.Blocks[u.Blocks[0]].Patch, u.Chars.Length, line.DotKernel) : 1;
+                        if (junction < WeakJunction)
+                        {
+                            // 连接处只有浅灰：真正的墨桥是实墨，模糊/拖影只会把字间空隙压成浅灰。按成像问题处理，不计入结构缺陷。
+                            findings.Add(new Finding("text_touching", EVerdict.Review, $"{where}“{ids}”连在一起，但连接处只有浅灰（深度 {junction:P0}），多半是图像模糊/拖影造成，请复核成像", u.Rect));
+                            break;
+                        }
+
                         findings.Add(new Finding("text_touching", structureVerdict, $"{where}“{ids}”粘连成一块", u.Rect));
                         defects++;
                         break;
@@ -192,5 +200,85 @@ public sealed class CharacterAnalyzer
             c.Defect = worst.grade < 2.5 ? worst.defect : ECharDefect.None;
             c.Detail = worst.grade < 2.5 ? worst.detail : null;
         }
+    }
+
+    /// <summary>连接处深度低于此值（相对于实墨）视为成像造成的假粘连。</summary>
+    public const double WeakJunction = 0.6;
+
+    /// <summary>
+    /// 粘连块里相邻字之间最弱的连接深度：在每个预计分界位置附近找“最暗像素最浅”的一列，
+    /// 返回 (纸色 − 该列最暗) / (纸色 − 墨色) 的最小值。实墨桥接近 1，模糊造成的连接明显小于 1。
+    /// </summary>
+    internal static double JunctionStrength(GrayImage patch, int chars, int dotKernel = 1)
+    {
+        if (chars < 2 || patch.Width < 4)
+        {
+            return 1;
+        }
+
+        if (dotKernel > 1)
+        {
+            // 点阵字的点与点之间本来就有空隙：先按连点尺寸做灰度最小值滤波（与切字时的连点一致）再找连接处。
+            patch = MinFilter(patch, dotKernel);
+        }
+
+        int[] hist = Thresholding.Histogram(patch);
+        double ink = Thresholding.Percentile(hist, 0.05);
+        double paper = Thresholding.Percentile(hist, 0.95);
+        if (paper - ink < 10)
+        {
+            return 1;
+        }
+
+        double weakest = 1;
+        double cw = patch.Width / (double)chars;
+        for (int b = 1; b < chars; b++)
+        {
+            int from = Math.Max(1, (int)(b * cw - 0.3 * cw));
+            int to = Math.Min(patch.Width - 2, (int)(b * cw + 0.3 * cw));
+            double lightest = double.MinValue;
+            for (int x = from; x <= to; x++)
+            {
+                int darkest = 255;
+                for (int y = 0; y < patch.Height; y++)
+                {
+                    darkest = Math.Min(darkest, patch[x, y]);
+                }
+
+                lightest = Math.Max(lightest, darkest);
+            }
+
+            if (lightest > double.MinValue)
+            {
+                weakest = Math.Min(weakest, Math.Clamp((paper - lightest) / (paper - ink), 0, 1));
+            }
+        }
+
+        return weakest;
+    }
+
+    private static GrayImage MinFilter(GrayImage src, int k)
+    {
+        int before = k / 2;
+        int after = k - 1 - before;
+        var dst = new GrayImage(src.Width, src.Height);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                int m = 255;
+                for (int dy = -before; dy <= after; dy++)
+                {
+                    for (int dx = -before; dx <= after; dx++)
+                    {
+                        m = Math.Min(m, src.GetClamped(x + dx, y + dy));
+                    }
+                }
+
+                dst[x, y] = (byte)m;
+            }
+        }
+
+        return dst;
     }
 }

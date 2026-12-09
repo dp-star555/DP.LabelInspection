@@ -14,6 +14,7 @@ using DP.LabelInspection.V2.Recipes;
 using DP.LabelInspection.V2.Results;
 using DP.LabelInspection.V2.Trends;
 using DP.LabelInspection.V2.Zones;
+using DP.LabelInspection.V2.Tests.TestSupport;
 using SkiaSharp;
 using ZXing;
 using ZXing.Common;
@@ -49,6 +50,13 @@ internal static class QualityBench
             new Cond("低分辨率 ×0.6", g => Degrade.Downscale(g, 0.6)),
             new Cond("光照梯度 ×0.5", g => { Degrade.Ramp(g, 0.5); return g; }),
             new Cond("模糊σ1.5+噪声σ12", g => { GrayImage b = Degrade.Blur(g, 1.5); Degrade.Noise(b, 12, 7); return b; }),
+            new Cond("运动模糊 横向 5px", g => Degrade.MotionBlur(g, 5)),
+            new Cond("JPEG 质量 30", g => Degrade.Jpeg(g, 30)),
+            new Cond("透视 梯形 8%", g => Degrade.Keystone(g, 0.08)),
+            new Cond("洇墨 +1px", g => Degrade.Bleed(g, 1)),
+            new Cond("墨淡变细 -1px", g => Degrade.Thin(g, 1)),
+            new Cond("背景麻点", g => { Degrade.Speckle(g, 40, 110, 9); return g; }),
+            new Cond("综合：欠曝+噪声+JPEG+倾斜2°", g => { Degrade.Gain(g, 0.6); Degrade.Noise(g, 10, 11); return Degrade.Jpeg(Degrade.Rotate(g, 2), 50); }),
         };
     }
 
@@ -98,7 +106,10 @@ internal static class QualityBench
         Extra,
     }
 
-    private sealed record TextSample(string Text, string Family, float Size, bool Bold = false);
+    private sealed record TextSample(string Text, string Family, float Size, bool Bold = false, float DotFill = 1);
+
+    /// <summary>喷码点阵字（5×7），用 BitmapFont 的字形逐点画圆。</summary>
+    private const string Dot = "点阵";
 
     private static TextSample[] TextSamples()
     {
@@ -110,6 +121,8 @@ internal static class QualityBench
             new TextSample("批次号20241208", "WenQuanYi Zen Hei", 40),
             new TextSample("QTY 500PCS 08", "Liberation Sans", 22),
             new TextSample("MFG 2026-12-08", "DejaVu Sans Mono", 22, Bold: true),
+            new TextSample("LOT 20261208", Dot, 35, DotFill: 1.15f),
+            new TextSample("EXP 2027-06-30", Dot, 35, DotFill: 0.75f),
         };
     }
 
@@ -130,12 +143,14 @@ internal static class QualityBench
         using SKTypeface tf = Typeface(s.Family, s.Bold);
         using var ink = new SKPaint { Color = new SKColor(Ink, Ink, Ink), IsAntialias = true, Typeface = tf, TextSize = s.Size };
         string[] chars = Elements(s.Text);
+        bool dots = s.Family == Dot;
+        float pitch = s.Size / 7f;
         var origins = new List<float>();
         float x = 0;
         foreach (string c in chars)
         {
             origins.Add(x);
-            x += ink.MeasureText(c);
+            x += dots ? (c == " " ? 4 : 6) * pitch : ink.MeasureText(c);
         }
 
         int margin = (int)(s.Size * 1.2);
@@ -154,11 +169,40 @@ internal static class QualityBench
         for (int i = 0; i < chars.Length; i++)
         {
             var b = new SKRect();
-            ink.MeasureText(chars[i], ref b);
+            if (dots)
+            {
+                b = chars[i] == " " ? new SKRect(0, 0, 0, 0) : new SKRect(0, -7 * pitch, 5 * pitch, 0);
+            }
+            else
+            {
+                ink.MeasureText(chars[i], ref b);
+            }
+
             b.Offset(margin + origins[i], baseline);
             boxes.Add(b);
             if (defect == EDefect.Missing && i == target)
             {
+                continue;
+            }
+
+            if (dots)
+            {
+                // 喷码点阵：5×7 点，点径 = 点距 × DotFill（≥1 时相邻点连成笔画，&lt;1 时是分离的点）。
+                if (chars[i] != " ")
+                {
+                    string[] g = BitmapFont.Glyphs[chars[i][0]];
+                    for (int r = 0; r < 7; r++)
+                    {
+                        for (int c = 0; c < 5; c++)
+                        {
+                            if (g[r][c] == '#')
+                            {
+                                canvas.DrawCircle(margin + origins[i] + (c + 0.5f) * pitch, baseline - (7 - r - 0.5f) * pitch, pitch * s.DotFill / 2, ink);
+                            }
+                        }
+                    }
+                }
+
                 continue;
             }
 
@@ -296,15 +340,16 @@ internal static class QualityBench
         sb.AppendLine("## 1. 逐字缺陷（字符身份 = 固定期望值，粘连/断笔/漏印判 NG）");
         sb.AppendLine();
         sb.AppendLine($"字体样本 {samples.Length} 个：" + string.Join("；", samples.Select(s => $"{s.Family}{(s.Bold ? " 粗" : "")} {s.Size}px “{s.Text}”")) + "。");
-        sb.AppendLine("每格为 命中/样本数。良品误报 = 良品上出现任何粘连/断笔/漏印/多印；逐字<B = 良品上等级低于 B 的字占比。检出要求报出对应类型。");
+        sb.AppendLine("每格为 命中/样本数。良品误报 = 良品上判出粘连/断笔/漏印（NG 级）或报多印；良品转复核 = 只有复核级的结构提示（例如连接处只有浅灰的“假粘连”）；粘连/断笔/漏印要 NG 级才算检出；逐字<B = 良品上等级低于 B 的字占比。检出要求报出对应类型。");
         sb.AppendLine();
-        sb.AppendLine("| 工况 | 良品误报 | 良品判 NG | 逐字<B | 粘连 | 断笔 | 漏印 | 多印 | 误报/漏检明细 |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| 工况 | 良品误报 | 良品判 NG | 良品转复核 | 逐字<B | 粘连 | 断笔 | 漏印 | 多印 | 误报/漏检明细 |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|");
         foreach (Cond c in Conditions())
         {
             int n = samples.Length;
             int goodFp = 0;
             int goodNg = 0;
+            int goodReview = 0;
             int charsTotal = 0;
             int charsLow = 0;
             var hit = new Dictionary<EDefect, int> { [EDefect.Touching] = 0, [EDefect.Broken] = 0, [EDefect.Missing] = 0, [EDefect.Extra] = 0 };
@@ -323,10 +368,12 @@ internal static class QualityBench
                     recipe.Zones.Add(zone);
                     InspectionReport r = await inspector.InspectAsync(new InspectionRequest(img, recipe));
                     ZoneResult z = r.Zones.Single(x => x.ZoneId == "t");
-                    var codes = z.Findings.Select(f => f.Code).Where(code => code is "text_touching" or "text_broken" or "text_missing_char" or "text_extra_mark").ToList();
+                    // 粘连/断笔/漏印要判 NG 才算报出（复核级的只算“转复核”）；多印本来就是复核级。
+                    var codes = z.Findings.Where(f => (f.Code is "text_touching" or "text_broken" or "text_missing_char" && f.Verdict == EVerdict.Fail) || f.Code == "text_extra_mark").Select(f => f.Code).ToList();
+                    bool reviewOnly = codes.Count == 0 && z.Findings.Any(f => f.Code is "text_touching" or "text_broken" or "text_missing_char");
                     string tag = $"{Short(s)}";
                     string? verbose = Environment.GetEnvironmentVariable("BENCH_VERBOSE");
-                    if (verbose != null && c.Name == "清晰" && (verbose == "1" || s.Text.Contains(verbose)))
+                    if (verbose != null && c.Name.StartsWith(Environment.GetEnvironmentVariable("BENCH_COND") ?? "清晰") && (verbose == "1" || s.Text.Contains(verbose)))
                     {
                         if (Environment.GetEnvironmentVariable("BENCH_DUMP") is string dump)
                         {
@@ -343,7 +390,7 @@ internal static class QualityBench
                             }
                         }
 
-                        Console.WriteLine($"  [{c.Name}] {tag} {d} {z.Verdict} q={z.Quality?.Letter} lim={z.Quality?.LimitingMetric} lines? chars={z.Characters.Count}: {string.Join(" ", z.Characters.Select(ch => $"{ch.Char}{ch.Rect.X}:{ch.Rect.Width}x{ch.Rect.Height}{(ch.Defect != ECharDefect.None ? "!" + ch.Defect : "")}"))}");
+                        Console.WriteLine($"  [{c.Name}] {tag} {d} {z.Verdict} q={z.Quality?.Letter} lim={z.Quality?.LimitingMetric} sharp={z.Quality?.Metrics.FirstOrDefault(m => m.Key == "edge_sharpness")?.Value:F3}/{z.Quality?.Metrics.FirstOrDefault(m => m.Key == "edge_sharpness")?.Grade:F1} chars={z.Characters.Count}: {string.Join(" ", z.Characters.Select(ch => $"{ch.Char}{ch.Rect.X}:{ch.Rect.Width}x{ch.Rect.Height}{(ch.Defect != ECharDefect.None ? "!" + ch.Defect : "")}"))}");
                         foreach (Finding f in z.Findings.Where(f => f.Verdict != EVerdict.Pass))
                         {
                             Console.WriteLine("      " + f);
@@ -353,6 +400,11 @@ internal static class QualityBench
                     {
                         charsTotal += z.Characters.Count;
                         charsLow += z.Characters.Count(ch => ch.Grade < 2.5);
+                        if (reviewOnly)
+                        {
+                            goodReview++;
+                        }
+
                         if (codes.Count > 0)
                         {
                             goodFp++;
@@ -389,7 +441,7 @@ internal static class QualityBench
                 }
             }
 
-            string row = $"| {c.Name} | {goodFp}/{n} | {goodNg}/{n} | {(charsTotal == 0 ? "-" : ((double)charsLow / charsTotal).ToString("P0"))} | {hit[EDefect.Touching]}/{n} | {hit[EDefect.Broken]}/{n} | {hit[EDefect.Missing]}/{n} | {hit[EDefect.Extra]}/{n} | {string.Join("；", notes.Take(6))}{(notes.Count > 6 ? $" 等 {notes.Count} 项" : "")} |";
+            string row = $"| {c.Name} | {goodFp}/{n} | {goodNg}/{n} | {goodReview}/{n} | {(charsTotal == 0 ? "-" : ((double)charsLow / charsTotal).ToString("P0"))} | {hit[EDefect.Touching]}/{n} | {hit[EDefect.Broken]}/{n} | {hit[EDefect.Missing]}/{n} | {hit[EDefect.Extra]}/{n} | {string.Join("；", notes.Take(6))}{(notes.Count > 6 ? $" 等 {notes.Count} 项" : "")} |";
             sb.AppendLine(row);
             Console.WriteLine(row);
         }
@@ -399,7 +451,7 @@ internal static class QualityBench
 
     private static string Short(TextSample s)
     {
-        return $"{s.Text}@{s.Size:F0}";
+        return s.Family == Dot ? $"{s.Text}@点阵{(s.DotFill >= 1 ? "连点" : "分离点")}" : $"{s.Text}@{s.Size:F0}";
     }
 
     private static string Name(EDefect d)
