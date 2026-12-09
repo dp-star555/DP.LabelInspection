@@ -325,5 +325,11 @@ public sealed class CharacterRow
 
     public string Detail { get; init; } = "";
 
+    /// <summary>多维度等级一览，例如“反差A 墨色B 笔画A 边缘C 完整A 洁净A 形状B 位置A”。</summary>
+    public string Dimensions { get; init; } = "";
+
+    /// <summary>识别等级（由置信度换算，与印刷等级分开）。</summary>
+    public string ReadGrade { get; init; } = "";
+
     public Tone Tone { get; init; }
 }

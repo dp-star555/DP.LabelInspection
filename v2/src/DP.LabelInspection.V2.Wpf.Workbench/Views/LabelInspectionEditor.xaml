@@ -351,6 +351,8 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
                                                 <DataGridTextColumn Header="缺陷" Binding="{Binding Defect}" Width="70" />
+                                                <DataGridTextColumn Header="识别" Binding="{Binding ReadGrade}" Width="40" />
+                                                <DataGridTextColumn Header="各维度" Binding="{Binding Dimensions}" Width="2*" />
                                                 <DataGridTextColumn Header="说明" Binding="{Binding Detail}" Width="*" />
                                             </DataGrid.Columns>
                                         </DataGrid>

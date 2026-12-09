@@ -213,6 +213,7 @@ internal sealed class ZoneProcessor
 
             result.Quality!.Metrics.Add(new QualityMetric("char_structure", "粘连/断笔/漏印", 0, 0, "处", applicable: false) { Note = "没有字符身份（识别结果或固定期望值），未检查" });
             analyzer.Grade(result.Characters);
+            AnalyzeDimensions(image, result, identityKnown: false, hasLibrary: false);
             return;
         }
 
@@ -222,6 +223,7 @@ internal sealed class ZoneProcessor
             result.Add(new Finding(library != null ? "glyph_segmentation_mismatch" : "text_line_mismatch", library != null ? EVerdict.Fail : EVerdict.Review, msg + "，逐字检查未完成", rect));
             result.Quality!.Metrics.Add(new QualityMetric("char_structure", "粘连/断笔/漏印", 0, 0, "处", applicable: false) { Note = msg });
             analyzer.Grade(result.Characters);
+            AnalyzeDimensions(image, result, identityKnown: false, hasLibrary: false);
             return;
         }
 
@@ -246,6 +248,18 @@ internal sealed class ZoneProcessor
         }
 
         analyzer.Grade(result.Characters);
+        AnalyzeDimensions(image, result, identityKnown: true, hasLibrary: library != null);
+    }
+
+    /// <summary>多维度分析（只做分析、不改区域等级）：逐字九个维度 + 区域汇总。</summary>
+    private void AnalyzeDimensions(GrayImage image, ZoneResult result, bool identityKnown, bool hasLibrary)
+    {
+        if (result.Quality == null || result.Characters.Count == 0)
+        {
+            return;
+        }
+
+        result.Quality.Dimensions = new CharacterDimensions(_grading).Analyze(image, result.Characters, identityKnown, hasLibrary);
     }
 
     private void ProcessCode(GrayImage image, Zone zone, EZoneKind kind, ImageRect rect, EZoneTasks tasks, BarcodeReading? cached, ZoneResult result, IReadOnlyList<ImageRect> neighbors, CancellationToken ct)

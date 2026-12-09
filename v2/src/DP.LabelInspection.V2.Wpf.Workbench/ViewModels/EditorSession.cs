@@ -1540,6 +1540,22 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
             });
         }
 
+        // 字符区的多维度分析：每个维度给出最差的字和平均等级（分析用，除已计入等级的参数外不影响判定）。
+        foreach (DimensionSummary d in zr.Quality.Dimensions)
+        {
+            EGrade worst = GradeScale.ToLetter(d.WorstGrade);
+            string who = d.WorstIndex is int i ? $"第 {i + 1} 字{(d.WorstChar != null ? $"“{d.WorstChar}”" : "")}" : "";
+            metrics.Add(new MetricItem
+            {
+                Name = (d.Aspect == EFindingAspect.Recognition ? "识别·" : "维度·") + d.Name,
+                ValueText = $"平均 {GradeScale.ToLetter(d.MeanGrade)}，最差 {who}",
+                Grade = worst.ToString(),
+                Fraction = d.WorstGrade / 4,
+                Tone = VerdictPresentation.GradeTone(worst),
+                Note = $"{d.Measured} 个字；{d.Note}",
+            });
+        }
+
         SelectedMetrics.ReplaceAll(metrics);
     }
 

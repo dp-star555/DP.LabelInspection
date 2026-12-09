@@ -66,7 +66,7 @@ internal static class QualityBench
         sb.AppendLine("# 打印质量新功能极限工况基准（tools/DP.LabelInspection.V2.Bench --quality）");
         sb.AppendLine();
         var sw = Stopwatch.StartNew();
-        // BENCH_PART=chars|codes|matrix|trend 只跑一部分（调试用）。
+        // BENCH_PART=chars|codes|matrix|trend|dims 只跑一部分（调试用）。
         string part = Environment.GetEnvironmentVariable("BENCH_PART") ?? "all";
         if (part is "all" or "chars")
         {
@@ -91,6 +91,12 @@ internal static class QualityBench
         {
             await MatrixBench.RunAsync(sb, Conditions().Select(c => (c.Name, c.Apply)).ToList());
             Console.WriteLine($"二维码 {sw.Elapsed.TotalSeconds:F0}s");
+        }
+
+        if (part is "all" or "dims")
+        {
+            await DimensionBench.RunAsync(sb, Conditions().Select(c => (c.Name, c.Apply)).ToList());
+            Console.WriteLine($"字符维度 {sw.Elapsed.TotalSeconds:F0}s");
         }
 
         Console.WriteLine(sb.ToString());

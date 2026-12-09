@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DP.LabelInspection.V2.Imaging;
 
 namespace DP.LabelInspection.V2.Results;
@@ -91,6 +92,9 @@ public sealed class CharacterResult
     public double? ExtraInk { get; set; }
 
     public double? Confidence { get; set; }
+
+    /// <summary>多维度测量（反差、墨色均匀、笔画、边缘、完整、洁净、形状、位置、可识别性），由 <see cref="Quality.CharacterDimensions"/> 填写。</summary>
+    public List<DimensionScore> Dimensions { get; set; } = new();
 
     /// <summary>识别等级 0–4（由识别置信度换算；与印刷等级 <see cref="Grade"/> 分开）。未识别时为 null。</summary>
     public double? ReadGrade { get; set; }

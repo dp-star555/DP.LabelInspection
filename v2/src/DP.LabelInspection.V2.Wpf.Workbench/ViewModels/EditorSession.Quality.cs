@@ -161,7 +161,14 @@ public sealed partial class EditorSession
             Grade = c.Letter.ToString(),
             Defect = CharacterResult.DefectText(c.Defect),
             Detail = c.Detail ?? "",
+            Dimensions = string.Join(" ", c.Dimensions.Where(d => d.Key != Quality.CharacterDimensions.Readability).Select(d => $"{Short(d.Name)}{GradeScale.ToLetter(d.Grade)}")),
+            ReadGrade = c.ReadGrade is double rg ? GradeScale.ToLetter(rg).ToString() : "",
             Tone = VerdictPresentation.GradeTone(c.Letter),
         }));
+    }
+
+    private static string Short(string name)
+    {
+        return name.Length <= 2 ? name : name[..2];
     }
 }
