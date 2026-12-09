@@ -142,6 +142,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         _detPath = host.ModelPaths.Detector;
         InitializeExtensions();
         InitializeQuality();
+        InitializeLayout();
     }
 
     // ---------------- 事件（供其他页面联动） ----------------

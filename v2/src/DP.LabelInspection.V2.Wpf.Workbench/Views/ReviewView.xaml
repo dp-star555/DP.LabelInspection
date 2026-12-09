@@ -7,163 +7,167 @@
         <KeyBinding Key="F3" Command="{Binding ConfirmNgCommand}" />
         <KeyBinding Key="F4" Command="{Binding DiscardCommand}" />
     </UserControl.InputBindings>
-    <Border Style="{StaticResource Panel}" Margin="12">
-        <TabControl Style="{StaticResource UnderlineTabs}" SelectedIndex="{Binding Tab}">
+    <DockPanel>
+        <ctl:PageHeader DockPanel.Dock="Top" Icon="&#xE7BA;" Title="复核"
+                        Description="逐条确认判“复核”的样本（F2 OK · F3 NG · F4 丢弃），确认后进入样本库；改配方或阈值后在“样本库回归”一键核对误判、漏判" />
+        <Border Style="{StaticResource Panel}" Margin="12">
+            <TabControl Style="{StaticResource UnderlineTabs}" SelectedIndex="{Binding Tab}">
 
-            <!-- ============ 复核 ============ -->
-            <TabItem Header="复核">
-                <Grid Margin="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="300" />
-                        <ColumnDefinition Width="*" MinWidth="420" />
-                        <ColumnDefinition Width="320" />
-                    </Grid.ColumnDefinitions>
+                <!-- ============ 复核 ============ -->
+                <TabItem Header="复核">
+                    <Grid Margin="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="300" />
+                            <ColumnDefinition Width="*" MinWidth="420" />
+                            <ColumnDefinition Width="320" />
+                        </Grid.ColumnDefinitions>
 
-                    <!-- 左：目录 + 列表 -->
-                    <DockPanel Margin="0,0,12,0">
-                        <StackPanel DockPanel.Dock="Top">
-                            <DockPanel>
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="刷新" Command="{Binding RefreshCommand}" Padding="6,2" />
-                                <TextBlock Style="{StaticResource Title}" Text="{Binding CountText}" />
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource Caption}" Text="{Binding Directory}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Directory}" Margin="0,4,0,0" />
-                            <WrapPanel Margin="0,6,0,8">
-                                <Button Content="打开其他目录…" Command="{Binding OpenFolderCommand}" Margin="0,0,6,0" ToolTip="例如节点配置里“复核采集目录”，产线上采集的样本" />
-                                <Button Style="{StaticResource GhostButton}" Content="工作台目录" Command="{Binding UseWorkbenchFolderCommand}" />
-                            </WrapPanel>
-                            <ctl:SegmentedControl ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" DisplayMemberPath="Label" Margin="0,0,0,8" />
-                        </StackPanel>
-                        <ListBox ItemsSource="{Binding Cases}" SelectedItem="{Binding SelectedCase}" BorderThickness="0" HorizontalContentAlignment="Stretch">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel Margin="2,4">
-                                        <ctl:Pill DockPanel.Dock="Right" Tone="{Binding DecisionTone}" Content="{Binding DecisionText}" VerticalAlignment="Top" />
-                                        <ctl:Pill DockPanel.Dock="Left" Tone="{Binding VerdictTone}" Content="{Binding VerdictText}" VerticalAlignment="Top" Margin="0,0,8,0" />
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Title}" Style="{StaticResource Caption}" />
-                                            <TextBlock Text="{Binding Summary}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
-
-                    <!-- 中：图像 + 标记 -->
-                    <DockPanel Grid.Column="1">
-                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Caption}" Text="{Binding ImageInfo}" Margin="0,0,0,6" TextTrimming="CharacterEllipsis" />
-                        <ctl:ImageViewport Source="{Binding Image}" FitToken="{Binding FitToken}" Placeholder="选择左侧一条复核记录">
-                            <ctl:OverlayLayer ItemsSource="{Binding Overlays}" />
-                        </ctl:ImageViewport>
-                    </DockPanel>
-
-                    <!-- 右：原因 + 判定 -->
-                    <DockPanel Grid.Column="2" Margin="12,0,0,0">
-                        <StackPanel DockPanel.Dock="Bottom">
-                            <TextBlock Style="{StaticResource FieldLabel}" Text="备注（可选，例如缺陷类型）" Margin="0,0,0,4" />
-                            <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Height="52" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
-                            <UniformGrid Columns="2" Margin="0,10,0,0">
-                                <Button Style="{StaticResource PrimaryButton}" Content="确认良品 (F2)" Command="{Binding ConfirmOkCommand}" Height="34" Margin="0,0,4,6" />
-                                <Button Content="确认不良 (F3)" Command="{Binding ConfirmNgCommand}" Height="34" Margin="4,0,0,6" />
-                                <Button Content="舍弃 (F4)" Command="{Binding DiscardCommand}" Margin="0,0,4,0" ToolTip="图像本身有问题（没拍到、拍糊了），不作为样本" />
-                                <Button Style="{StaticResource GhostButton}" Content="改回待复核" Command="{Binding ResetCommand}" Margin="4,0,0,0" />
-                            </UniformGrid>
-                            <WrapPanel Margin="0,10,0,0">
-                                <Button Content="在工作台打开" Command="{Binding OpenInWorkbenchCommand}" Margin="0,0,6,0" />
-                                <Button Style="{StaticResource GhostButton}" Content="删除" Command="{Binding DeleteCommand}" />
-                            </WrapPanel>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
-                                       Text="确认过的样本组成样本库。改配方或阈值后到“样本库回归”页签一键重跑，看有无漏检、误判。" />
-                        </StackPanel>
-                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource FieldLabel}" Text="系统给出的原因" Margin="0,0,0,4" />
-                        <ItemsControl ItemsSource="{Binding Reasons}" Margin="0,0,0,10">
-                            <ItemsControl.Template>
-                                <ControlTemplate TargetType="ItemsControl">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <ItemsPresenter />
-                                    </ScrollViewer>
-                                </ControlTemplate>
-                            </ItemsControl.Template>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel Margin="0,0,0,8">
-                                        <ctl:Pill DockPanel.Dock="Left" Tone="{Binding Tone}" Content="{Binding VerdictText}" VerticalAlignment="Top" Margin="0,0,8,0" />
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Zone}" Style="{StaticResource Caption}" />
-                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </DockPanel>
-                </Grid>
-            </TabItem>
-
-            <!-- ============ 样本库回归 ============ -->
-            <TabItem Header="样本库回归">
-                <Grid Margin="12">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="2*" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Left" Style="{StaticResource PrimaryButton}" Content="用当前配方回归" Command="{Binding RunRegressionCommand}" Height="32" Margin="0,0,8,0" />
-                        <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="取消" Command="{Binding CancelCommand}" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding RecipeText}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
-                    <Border Grid.Row="1" Margin="0,10,0,10" Padding="10,6" CornerRadius="4"
-                            Visibility="{Binding RegressionSummary, Converter={StaticResource EmptyToCollapsed}}"
-                            Background="{Binding RegressionTone, Converter={StaticResource ToneBrush}, ConverterParameter=Soft}">
-                        <TextBlock Text="{Binding RegressionSummary}" TextWrapping="Wrap"
-                                   Foreground="{Binding RegressionTone, Converter={StaticResource ToneBrush}, ConverterParameter=Text}" />
-                    </Border>
-                    <ctl:ResultGrid Grid.Row="2" ItemsSource="{Binding RegressionRows}">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="结果" Width="96">
-                                <DataGridTemplateColumn.CellTemplate>
+                        <!-- 左：目录 + 列表 -->
+                        <DockPanel Margin="0,0,12,0">
+                            <StackPanel DockPanel.Dock="Top">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="刷新" Command="{Binding RefreshCommand}" Padding="6,2" />
+                                    <TextBlock Style="{StaticResource Title}" Text="{Binding CountText}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Caption}" Text="{Binding Directory}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Directory}" Margin="0,4,0,0" />
+                                <WrapPanel Margin="0,6,0,8">
+                                    <Button Content="打开其他目录…" Command="{Binding OpenFolderCommand}" Margin="0,0,6,0" ToolTip="例如节点配置里“复核采集目录”，产线上采集的样本" />
+                                    <Button Style="{StaticResource GhostButton}" Content="工作台目录" Command="{Binding UseWorkbenchFolderCommand}" />
+                                </WrapPanel>
+                                <ctl:SegmentedControl ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" DisplayMemberPath="Label" Margin="0,0,0,8" />
+                            </StackPanel>
+                            <ListBox ItemsSource="{Binding Cases}" SelectedItem="{Binding SelectedCase}" BorderThickness="0" HorizontalContentAlignment="Stretch">
+                                <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <ctl:Pill Tone="{Binding Tone}" Content="{Binding OutcomeText}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                        <DockPanel Margin="2,4">
+                                            <ctl:Pill DockPanel.Dock="Right" Tone="{Binding DecisionTone}" Content="{Binding DecisionText}" VerticalAlignment="Top" />
+                                            <ctl:Pill DockPanel.Dock="Left" Tone="{Binding VerdictTone}" Content="{Binding VerdictText}" VerticalAlignment="Top" Margin="0,0,8,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource Caption}" />
+                                                <TextBlock Text="{Binding Summary}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" />
+                                            </StackPanel>
+                                        </DockPanel>
                                     </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="图像" Binding="{Binding Name}" Width="2*" />
-                            <DataGridTextColumn Header="人工结论" Binding="{Binding Expected}" Width="80" />
-                            <DataGridTextColumn Header="本次判定" Binding="{Binding Actual}" Width="72" />
-                            <DataGridTextColumn Header="原因" Binding="{Binding Message}" Width="4*" />
-                        </DataGrid.Columns>
-                    </ctl:ResultGrid>
-                    <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"
-                               Text="阈值建议（只放宽让确认良品达标的边界；标红 = 会放过确认不良，说明该项区分不了好坏，应换检查方法）" TextWrapping="Wrap" />
-                    <ctl:ResultGrid Grid.Row="4" ItemsSource="{Binding Suggestions}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="指标" Binding="{Binding Name}" Width="2*" />
-                            <DataGridTextColumn Header="当前" Binding="{Binding CurrentText}" Width="2*" />
-                            <DataGridTextColumn Header="建议" Binding="{Binding SuggestedText}" Width="2*" />
-                            <DataGridTemplateColumn Header="影响" Width="3*">
-                                <DataGridTemplateColumn.CellTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+
+                        <!-- 中：图像 + 标记 -->
+                        <DockPanel Grid.Column="1">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Caption}" Text="{Binding ImageInfo}" Margin="0,0,0,6" TextTrimming="CharacterEllipsis" />
+                            <ctl:ImageViewport Source="{Binding Image}" FitToken="{Binding FitToken}" Placeholder="选择左侧一条复核记录">
+                                <ctl:OverlayLayer ItemsSource="{Binding Overlays}" />
+                            </ctl:ImageViewport>
+                        </DockPanel>
+
+                        <!-- 右：原因 + 判定 -->
+                        <DockPanel Grid.Column="2" Margin="12,0,0,0">
+                            <StackPanel DockPanel.Dock="Bottom">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="备注（可选，例如缺陷类型）" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Height="52" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
+                                <UniformGrid Columns="2" Margin="0,10,0,0">
+                                    <Button Style="{StaticResource PrimaryButton}" Content="确认良品 (F2)" Command="{Binding ConfirmOkCommand}" Height="34" Margin="0,0,4,6" />
+                                    <Button Content="确认不良 (F3)" Command="{Binding ConfirmNgCommand}" Height="34" Margin="4,0,0,6" />
+                                    <Button Content="舍弃 (F4)" Command="{Binding DiscardCommand}" Margin="0,0,4,0" ToolTip="图像本身有问题（没拍到、拍糊了），不作为样本" />
+                                    <Button Style="{StaticResource GhostButton}" Content="改回待复核" Command="{Binding ResetCommand}" Margin="4,0,0,0" />
+                                </UniformGrid>
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Content="在工作台打开" Command="{Binding OpenInWorkbenchCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource GhostButton}" Content="删除" Command="{Binding DeleteCommand}" />
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                           Text="确认过的样本组成样本库。改配方或阈值后到“样本库回归”页签一键重跑，看有无漏检、误判。" />
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource FieldLabel}" Text="系统给出的原因" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding Reasons}" Margin="0,0,0,10">
+                                <ItemsControl.Template>
+                                    <ControlTemplate TargetType="ItemsControl">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Effect}" ToolTip="{Binding Explanation}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                   Foreground="{Binding Tone, Converter={StaticResource ToneBrush}, ConverterParameter=Text}" />
+                                        <DockPanel Margin="0,0,0,8">
+                                            <ctl:Pill DockPanel.Dock="Left" Tone="{Binding Tone}" Content="{Binding VerdictText}" VerticalAlignment="Top" Margin="0,0,8,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Zone}" Style="{StaticResource Caption}" />
+                                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" />
+                                            </StackPanel>
+                                        </DockPanel>
                                     </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="" Width="72">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Button Content="采用" Padding="8,2" VerticalAlignment="Center"
-                                                Command="{Binding DataContext.ApplySuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </ctl:ResultGrid>
-                </Grid>
-            </TabItem>
-        </TabControl>
-    </Border>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+
+                <!-- ============ 样本库回归 ============ -->
+                <TabItem Header="样本库回归">
+                    <Grid Margin="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="2*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Left" Style="{StaticResource PrimaryButton}" Content="用当前配方回归" Command="{Binding RunRegressionCommand}" Height="32" Margin="0,0,8,0" />
+                            <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="取消" Command="{Binding CancelCommand}" Margin="0,0,12,0" />
+                            <TextBlock Text="{Binding RecipeText}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <Border Grid.Row="1" Margin="0,10,0,10" Padding="10,6" CornerRadius="4"
+                                Visibility="{Binding RegressionSummary, Converter={StaticResource EmptyToCollapsed}}"
+                                Background="{Binding RegressionTone, Converter={StaticResource ToneBrush}, ConverterParameter=Soft}">
+                            <TextBlock Text="{Binding RegressionSummary}" TextWrapping="Wrap"
+                                       Foreground="{Binding RegressionTone, Converter={StaticResource ToneBrush}, ConverterParameter=Text}" />
+                        </Border>
+                        <ctl:ResultGrid Grid.Row="2" ItemsSource="{Binding RegressionRows}">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="结果" Width="96">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ctl:Pill Tone="{Binding Tone}" Content="{Binding OutcomeText}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="图像" Binding="{Binding Name}" Width="2*" />
+                                <DataGridTextColumn Header="人工结论" Binding="{Binding Expected}" Width="80" />
+                                <DataGridTextColumn Header="本次判定" Binding="{Binding Actual}" Width="72" />
+                                <DataGridTextColumn Header="原因" Binding="{Binding Message}" Width="4*" />
+                            </DataGrid.Columns>
+                        </ctl:ResultGrid>
+                        <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"
+                                   Text="阈值建议（只放宽让确认良品达标的边界；标红 = 会放过确认不良，说明该项区分不了好坏，应换检查方法）" TextWrapping="Wrap" />
+                        <ctl:ResultGrid Grid.Row="4" ItemsSource="{Binding Suggestions}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="指标" Binding="{Binding Name}" Width="2*" />
+                                <DataGridTextColumn Header="当前" Binding="{Binding CurrentText}" Width="2*" />
+                                <DataGridTextColumn Header="建议" Binding="{Binding SuggestedText}" Width="2*" />
+                                <DataGridTemplateColumn Header="影响" Width="3*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Effect}" ToolTip="{Binding Explanation}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                       Foreground="{Binding Tone, Converter={StaticResource ToneBrush}, ConverterParameter=Text}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="" Width="72">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="采用" Padding="8,2" VerticalAlignment="Center"
+                                                    Command="{Binding DataContext.ApplySuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </ctl:ResultGrid>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Border>
+    </DockPanel>
 </UserControl>

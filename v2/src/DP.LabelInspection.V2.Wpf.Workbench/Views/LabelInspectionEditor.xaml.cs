@@ -34,6 +34,16 @@ public partial class LabelInspectionEditor : UserControl
         e.Handled = true;
     }
 
+    /// <summary>结果表双击一行：打开该区域的设置（单击只在图上定位）。</summary>
+    private void OnResultDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d && ItemsControl.ContainerFromElement((ItemsControl)sender, d) is DataGridRow row
+            && Session?.ShowResultZoneCommand.CanExecute(row.Item) == true)
+        {
+            Session.ShowResultZoneCommand.Execute(row.Item);
+        }
+    }
+
     private async void OnDrop(object sender, DragEventArgs e)
     {
         string? file = DroppedImage(e);
