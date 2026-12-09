@@ -65,6 +65,38 @@ public sealed class LinearBarcodeGrader
         (int barTop, int barBottom) = FindBarRows(crop, zoneStart, zoneLen);
         if (barBottom - barTop < 3)
         {
+            // 条空全部被填没（高度压缩/密度过高/洇墨）时区域里只剩一块实心墨迹：量出它的宽高比，
+            // 有标准宽高比时照样能说出被压缩了多少。
+            if (SolidBlock(crop, zoneStart, zoneLen) is (int bw0, int bh0, double fill))
+            {
+                // 实心墨块没有条纹，条的走向是按梯度猜的（扁块会被当成横放）：有标准宽高比时取与之更接近的方向。
+                (int bw, int bh) = (bw0, bh0);
+                if (ReferenceAspect is double refO && refO > 0 && bh0 > 0 && bw0 > 0
+                    && Math.Abs(Math.Log(bh0 / (double)bw0 / refO)) < Math.Abs(Math.Log(bw0 / (double)bh0 / refO)))
+                {
+                    (bw, bh) = (bh0, bw0);
+                }
+
+                double blockAspect = bw / (double)Math.Max(1, bh);
+                string why = $"区域内只剩一块实心墨迹（{bw}×{bh}px，填充 {fill:P0}），条空已全部被填没";
+                result.Metrics.Add(new QualityMetric("symbol_width", "条码宽度", bw, 4, "px") { Informational = true, Note = "实心墨块宽度" });
+                result.Metrics.Add(new QualityMetric("symbol_aspect", "宽高比", Math.Round(blockAspect, 4), 4) { Informational = true, Note = "实心墨块的宽/高" });
+                if (ReferenceAspect is double refB && refB > 0)
+                {
+                    double ratio = blockAspect / refB;
+                    double dev = Math.Abs(ratio - 1);
+                    if (ratio < 1 && dev >= 0.05)
+                    {
+                        why += $"；相对标准宽高比 {refB:F3} 横向压缩 {dev:P0}";
+                        result.Metrics.Add(new QualityMetric("width_deviation", "横向尺寸偏差", Math.Round(dev, 4), _p.BarcodeWidthDeviation.Continuous(dev)) { Note = $"按实心墨块测得横向压缩 {dev:P1}" });
+                        findings.Add(new Finding("barcode_compressed", EVerdict.Fail, $"条码横向压缩约 {dev:P0}（按实心墨块测量，宽高比 {blockAspect:F3}，标准 {refB:F3}），检查打印机走纸/步进与打印分辨率设置", zone));
+                    }
+                }
+
+                findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, why + "：常见原因是横向压缩、条码密度对打印/成像分辨率过高、洇墨，或图像严重模糊", zone));
+                return result;
+            }
+
             findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, "区域内未找到条/空结构", zone));
             return result;
         }
@@ -231,6 +263,43 @@ public sealed class LinearBarcodeGrader
         }
 
         return sx >= sy;
+    }
+
+    /// <summary>区域里最大的一块深色墨迹：足够大且填得满（≥ 60%）时返回其宽、高、填充率。</summary>
+    private static (int Width, int Height, double Fill)? SolidBlock(GrayImage crop, int start, int len)
+    {
+        int end = Math.Min(crop.Width, start + len);
+        if (end - start < 8 || crop.Height < 8)
+        {
+            return null;
+        }
+
+        GrayImage sub = crop.Crop(new ImageRect(start, 0, end - start, crop.Height));
+        int[] hist = Thresholding.Histogram(sub);
+        int t = Thresholding.Otsu(hist);
+        if (Thresholding.Percentile(hist, 0.95) - Thresholding.Percentile(hist, 0.05) < 30)
+        {
+            return null;
+        }
+
+        // 条空没填满时会剩下几段：取与最高墨块同高（≥ 60%）、且纵向重叠的所有墨块的外接框作为符号范围。
+        List<Blob> blobs = ConnectedComponents.Find(Thresholding.Global(sub, t), 1);
+        Blob? tall = blobs.OrderByDescending(b => b.Bounds.Height).ThenByDescending(b => b.Area).FirstOrDefault();
+        if (tall == null || tall.Bounds.Height < 8)
+        {
+            return null;
+        }
+
+        var parts = blobs.Where(b => b.Bounds.Height >= 0.6 * tall.Bounds.Height
+            && Math.Min(b.Bounds.Bottom, tall.Bounds.Bottom) - Math.Max(b.Bounds.Y, tall.Bounds.Y) >= 0.6 * tall.Bounds.Height).ToList();
+        ImageRect box = parts.Select(b => b.Bounds).Aggregate((a, b) => a.Union(b));
+        if (box.Width < 8)
+        {
+            return null;
+        }
+
+        double fill = parts.Sum(b => (double)b.Area) / (box.Width * (double)box.Height);
+        return fill >= 0.6 ? (box.Width, box.Height, fill) : null;
     }
 
     /// <summary>找出条的上下范围：边缘跳变多的行。避免把条码下方的人读文字当成条。</summary>

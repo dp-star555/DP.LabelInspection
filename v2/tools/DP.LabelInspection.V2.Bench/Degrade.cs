@@ -264,21 +264,33 @@ internal static class Degrade
         return dst;
     }
 
-    /// <summary>梯形透视：上边宽度 ×(1-k)、下边 ×(1+k)（相机没有正对标签）。</summary>
+    /// <summary>
+    /// 梯形透视：上边宽度 ×(1-k)、下边 ×(1+k)（相机绕水平轴没有正对标签）。
+    /// 用真实的单应变换（行距也随远近变化），不是逐行线性缩放：后者不是相机能拍出来的几何，
+    /// 会让按四角求单应采样的读码器（如 QR）中部错位约一个模块。
+    /// </summary>
     public static GrayImage Keystone(GrayImage src, double k)
     {
         var dst = new GrayImage(src.Width, src.Height);
         double cx = src.Width / 2.0;
-        double cy = src.Height / 2.0;
+        double h = src.Height;
+        // 源行 v∈[0,1] → 目标行 y = H(1+a)v/(1+av)，该行宽度比例 (1-k)/(1+av)，a 使底边比例为 1+k。
+        double a = -2 * k / (1 + k);
         for (int y = 0; y < src.Height; y++)
         {
-            double s = 1 + k * (y - cy) / cy;
+            double v = y / (h * (1 + a) - a * y);
+            double scale = (1 - k) / (1 + a * v);
+            double sy = v * h;
+            int y0 = (int)Math.Floor(sy);
+            double fy = sy - y0;
             for (int x = 0; x < src.Width; x++)
             {
-                double sx = cx + (x - cx) / s;
+                double sx = cx + (x - cx) / scale;
                 int x0 = (int)Math.Floor(sx);
                 double fx = sx - x0;
-                dst[x, y] = (byte)Math.Round(src.GetClamped(x0, y) * (1 - fx) + src.GetClamped(x0 + 1, y) * fx);
+                double top = src.GetClamped(x0, y0) * (1 - fx) + src.GetClamped(x0 + 1, y0) * fx;
+                double bottom = src.GetClamped(x0, y0 + 1) * (1 - fx) + src.GetClamped(x0 + 1, y0 + 1) * fx;
+                dst[x, y] = (byte)Math.Round(top * (1 - fy) + bottom * fy);
             }
         }
 

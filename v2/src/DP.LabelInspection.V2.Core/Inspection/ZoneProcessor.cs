@@ -354,6 +354,11 @@ internal sealed class ZoneProcessor
         }
 
         var causes = new List<string>();
+        if (result.Findings.Any(f => f.Code == "barcode_structure_missing" && f.Message.Contains("实心墨迹")))
+        {
+            causes.Add("条空已全部被填没、只剩实心墨块（压缩/密度过高/洇墨/严重模糊）");
+        }
+
         QualityMetric? width = q.Metrics.FirstOrDefault(m => m.Key == "width_deviation");
         if (width != null && width.Applicable && width.Grade < 2.5)
         {

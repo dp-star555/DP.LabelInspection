@@ -66,7 +66,7 @@ internal static class QualityBench
         sb.AppendLine("# 打印质量新功能极限工况基准（tools/DP.LabelInspection.V2.Bench --quality）");
         sb.AppendLine();
         var sw = Stopwatch.StartNew();
-        // BENCH_PART=chars|codes|trend 只跑一部分（调试用）。
+        // BENCH_PART=chars|codes|matrix|trend 只跑一部分（调试用）。
         string part = Environment.GetEnvironmentVariable("BENCH_PART") ?? "all";
         if (part is "all" or "chars")
         {
@@ -86,6 +86,13 @@ internal static class QualityBench
             await TrendPipelineAsync(sb);
             Console.WriteLine($"趋势 {sw.Elapsed.TotalSeconds:F0}s");
         }
+
+        if (part is "all" or "matrix")
+        {
+            await MatrixBench.RunAsync(sb, Conditions().Select(c => (c.Name, c.Apply)).ToList());
+            Console.WriteLine($"二维码 {sw.Elapsed.TotalSeconds:F0}s");
+        }
+
         Console.WriteLine(sb.ToString());
         if (output != null)
         {
@@ -635,7 +642,7 @@ internal static class QualityBench
 
                     if (Environment.GetEnvironmentVariable("BENCH_VERBOSE") is string vb && c.Name.Contains(vb))
                     {
-                        Console.WriteLine($"  [{c.Name}] {s.Name} {ratio:0.00} measured={measured:P1} unread={unread != null}");
+                        Console.WriteLine($"  [{c.Name}] {s.Name} {ratio:0.00} measured={measured:P1} unread={unread != null} q={z.Quality?.Letter} metrics={z.Quality?.Metrics.Count} | {string.Join("; ", z.Findings.Where(f => f.Verdict != EVerdict.Pass).Select(f => f.Code + ":" + f.Message))}");
                     }
 
                     if (s.Name == "Code128 X=3")

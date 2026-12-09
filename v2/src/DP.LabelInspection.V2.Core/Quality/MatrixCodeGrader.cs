@@ -31,6 +31,81 @@ public sealed class MatrixCodeGrader
 
     public QualityResult Grade(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings, bool expectDataMatrix = false)
     {
+        return LowResolution(Perspective(GradeCore(image, symbolRect, reading, decoded, checkQuietZone, findings, expectDataMatrix), symbolRect, findings));
+    }
+
+    /// <summary>对边/寻像图形大小相对差超过此值视为透视（成像问题）。打印只产生平行四边形，测量噪声约 1–2%。</summary>
+    internal const double PerspectiveLimit = 0.04;
+
+    /// <summary>
+    /// 码有明显透视（相机没正对、标签不平）时，轴向/网格不均匀度含拍摄角度成分，不能归咎于打印：
+    /// 改为仅供参考并给出复核提示（与“成像问题报复核、不报打印 NG”的原则一致）。模块采样已按透视校正，其余指标照常评级。
+    /// </summary>
+    private static QualityResult Perspective(QualityResult r, ImageRect rect, List<Finding> findings)
+    {
+        QualityMetric? p = r.Metrics.FirstOrDefault(m => m.Key == "perspective");
+        if (p == null || p.Value / 100 <= PerspectiveLimit)
+        {
+            return r;
+        }
+
+        foreach (QualityMetric m in r.Metrics.Where(m => m.Key is "axial_nonuniformity" or "grid_nonuniformity" && m.Applicable && !m.Informational))
+        {
+            m.Informational = true;
+            m.Note = $"码有透视（{p.Value:F0}%），含拍摄角度成分，仅供参考";
+        }
+
+        QualityMetric? worst = r.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).FirstOrDefault();
+        if (worst != null)
+        {
+            r.Grade = worst.Grade;
+            r.LimitingMetric = worst.Key;
+        }
+
+        r.Method += $"（透视 {p.Value:F0}%：轴向/网格不均匀度不参与评级）";
+        findings.Add(new Finding("code_perspective", EVerdict.Review,
+            $"码的对边/寻像图形大小相差 {p.Value:F0}%，相机没有正对标签或标签不平：已按透视校正采样，轴向/网格不均匀度不参与评级。建议调整相机角度或开启透视矫正", rect));
+        return r;
+    }
+
+    /// <summary>
+    /// 模块小于 <see cref="GradingThresholds.MinModulePixels"/> 像素时，调制比和网格不均匀度主要反映相机分辨率/对焦
+    /// 而不是印刷（与一维码同一规则）：改为仅供参考，不参与评级；反差、译码、固定图形、轴向不均匀照常评级。
+    /// </summary>
+    private QualityResult LowResolution(QualityResult r)
+    {
+        QualityMetric? x = r.Metrics.FirstOrDefault(m => m.Key == "x_dimension");
+        if (x == null || x.Value <= 0 || x.Value >= _p.MinModulePixels)
+        {
+            return r;
+        }
+
+        bool changed = false;
+        foreach (QualityMetric m in r.Metrics.Where(m => m.Key is "modulation" or "grid_nonuniformity" && !m.Informational))
+        {
+            m.Informational = true;
+            m.Note = $"模块 {x.Value:F1}px < {_p.MinModulePixels:F0}px，受相机分辨率限制，仅供参考";
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return r;
+        }
+
+        QualityMetric? worst = r.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).FirstOrDefault();
+        if (worst != null)
+        {
+            r.Grade = worst.Grade;
+            r.LimitingMetric = worst.Key;
+        }
+
+        r.Method += $"（分辨率不足：X={x.Value:F1}px，调制比/网格不均匀度不参与评级）";
+        return r;
+    }
+
+    private QualityResult GradeCore(GrayImage image, ImageRect symbolRect, BarcodeReading? reading, bool decoded, bool checkQuietZone, List<Finding> findings, bool expectDataMatrix)
+    {
         double decodeGrade = decoded ? 4 : 0;
         if (!decoded)
         {
@@ -201,6 +276,7 @@ public sealed class MatrixCodeGrader
             }
         }
 
+        res.Metrics.Add(new QualityMetric("perspective", "透视（对边长度差）", Math.Round(g.Perspective * 100, 1), 4, "%") { Informational = true });
         res.Metrics.Add(new QualityMetric("grid_size", "模块数(列)", cols, 4, $"列 × {rows} 行") { Informational = true });
         res.Metrics.Add(new QualityMetric("x_dimension", "模块尺寸", Math.Round((mw + mh) / 2, 2), 4, "px") { Informational = true });
         QualityMetric worst = res.Metrics.Where(m => m.Applicable && !m.Informational).OrderBy(m => m.Grade).First();
@@ -278,7 +354,7 @@ public sealed class MatrixCodeGrader
                 break;
             }
 
-            var grid = new QrGrid(image, tl, tr, bl, d, _p);
+            var grid = new QrGrid(image, tl, tr, bl, d, _p, Align(reading));
             double score = grid.TimingScore();
             if (score > bestScore + 1e-9)
             {
@@ -292,7 +368,7 @@ public sealed class MatrixCodeGrader
             return null;
         }
 
-        var g = new QrGrid(image, tl, tr, bl, bestD, _p);
+        var g = new QrGrid(image, tl, tr, bl, bestD, _p, Align(reading));
         int dim = bestD;
         var samples = new double[dim, dim];
         var all = new List<double>(dim * dim);
@@ -385,8 +461,10 @@ public sealed class MatrixCodeGrader
 
         if (reading.Points.Count >= 4 && dim >= 25)
         {
-            (double X, double Y) predicted = g.ModuleCenter(dim - 7, dim - 7);
-            double dev = Dist(predicted, reading.Points[3]) / g.ModuleSize;
+            // 理想（仿射）网格预测的校正图形位置与实测的偏差；采样网格本身已用单应，这里必须用仿射网格。
+            var affine = new QrGrid(image, tl, tr, bl, dim, _p);
+            (double X, double Y) predicted = affine.ModuleCenter(dim - 7, dim - 7);
+            double dev = Dist(predicted, reading.Points[3]) / affine.ModuleSize;
             double gnGrade = _p.GridNonUniformity.Discrete(dev);
             res.Metrics.Add(new QualityMetric("grid_nonuniformity", "网格不均匀 GN", Math.Round(dev, 3), gnGrade, "模块"));
         }
@@ -460,6 +538,19 @@ public sealed class MatrixCodeGrader
         }
 
         res.Metrics.Add(new QualityMetric("print_growth", "印刷增益", Math.Round(g.InkPixelFraction(gt) - (double)darkModules / (dim * dim), 3), 4) { Informational = true });
+        (double Width, double Height)[]? finders = g.FinderSizes(GrayMid(image, g, dim));
+        if (finders != null)
+        {
+            double Spread(IEnumerable<double> v)
+            {
+                double[] a = v.ToArray();
+                return (a.Max() - a.Min()) / a.Average();
+            }
+
+            double spread = Math.Max(Spread(finders.Select(f => f.Width)), Spread(finders.Select(f => f.Height)));
+            res.Metrics.Add(new QualityMetric("perspective", "透视（寻像图形大小差）", Math.Round(spread * 100, 1), 4, "%") { Informational = true });
+        }
+
         res.Metrics.Add(new QualityMetric("grid_size", "模块数", dim, 4, $"({(dim - 17) / 4}版)") { Informational = true });
         res.Metrics.Add(new QualityMetric("x_dimension", "模块尺寸", Math.Round(g.ModuleSize, 2), 4, "px") { Informational = true });
 
@@ -468,6 +559,30 @@ public sealed class MatrixCodeGrader
         res.Grade = worst.Grade;
         res.LimitingMetric = worst.Key;
         return res;
+    }
+
+    /// <summary>右下校正图形中心（ZXing 对版本 ≥2 的 QR 给出第 4 个定位点）。</summary>
+    private static (double X, double Y)? Align(BarcodeReading reading)
+    {
+        return reading.Points.Count >= 4 ? reading.Points[3] : null;
+    }
+
+    /// <summary>模块中心灰度的暗/亮两端（各 10%）均值的中点。</summary>
+    private static double GrayMid(GrayImage image, QrGrid g, int dim)
+    {
+        var v = new List<double>(dim * dim);
+        for (int r = 0; r < dim; r++)
+        {
+            for (int c = 0; c < dim; c++)
+            {
+                (double x, double y) = g.ModuleCenter(c, r);
+                v.Add(image.Sample(x, y));
+            }
+        }
+
+        v.Sort();
+        int tail = Math.Max(1, v.Count / 10);
+        return (v.Take(tail).Average() + v.Skip(v.Count - tail).Average()) / 2;
     }
 
     private static double EcTolerance(BarcodeReading reading)
