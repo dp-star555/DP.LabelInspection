@@ -34,7 +34,7 @@ public enum ECharDefect
     /// <summary>多印：多出一个不属于任何字的墨块。</summary>
     Extra,
 
-    /// <summary>识别置信度低（外观可能变形）。</summary>
+    /// <summary>识别置信度低。识别方面的问题，不再作为印刷缺陷使用（保留以兼容旧数据）。</summary>
     LowConfidence,
 }
 
@@ -91,6 +91,9 @@ public sealed class CharacterResult
     public double? ExtraInk { get; set; }
 
     public double? Confidence { get; set; }
+
+    /// <summary>识别等级 0–4（由识别置信度换算；与印刷等级 <see cref="Grade"/> 分开）。未识别时为 null。</summary>
+    public double? ReadGrade { get; set; }
 
     /// <summary>字库比对判断的缺陷类型（内部用，由汇总步骤并入 <see cref="Defect"/>）。</summary>
     internal ECharDefect GlyphDefect { get; set; }

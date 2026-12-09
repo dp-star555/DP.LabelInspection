@@ -383,7 +383,12 @@ internal sealed class ZoneProcessor
         }
     }
 
-    private static void ApplyGradeRequirement(Zone zone, ZoneResult result)
+    /// <summary>
+    /// 按要求等级给出质量结论，识别与质量分开：
+    /// 综合等级只因“读不出”（译码项）而低时，质量发现归到识别方面并注明印刷测量项本身的等级；
+    /// 读得出、内容也对、只是印刷质量低时，按策略 <see cref="InspectionPolicy.QualityBelowMinWhenReadable"/> 判定，并在说明里写明“可识别”。
+    /// </summary>
+    private void ApplyGradeRequirement(Zone zone, ZoneResult result)
     {
         QualityResult? q = result.Quality;
         if (q == null)
@@ -393,9 +398,27 @@ internal sealed class ZoneProcessor
 
         EGrade letter = q.Letter;
         string limiting = q.LimitingMetric == null ? "" : $"（最差项：{q.Metrics.FirstOrDefault(m => m.Key == q.LimitingMetric)?.Name ?? q.LimitingMetric}）";
+        bool unreadable = result.Findings.Any(f => f.Code is "code_unreadable" or "text_unreadable");
+        bool readOk = !unreadable
+            && (result.Recognition != null || result.Kind is EZoneKind.Barcode1D or EZoneKind.QrCode or EZoneKind.DataMatrix)
+            && !result.Findings.Any(f => (f.Aspect is EFindingAspect.Recognition or EFindingAspect.Content) && f.Verdict >= EVerdict.Review);
         if (letter < zone.Options.MinGrade)
         {
-            result.Add(new Finding("quality_below_min", EVerdict.Fail, $"打印质量 {letter}（{q.Score:F0}分）低于要求 {zone.Options.MinGrade}{limiting}", result.Rect));
+            if (unreadable && q.LimitingMetric == "decode" && q.PrintOnlyGrade is double print && GradeScale.ToLetter(print) >= zone.Options.MinGrade)
+            {
+                result.Add(new Finding("quality_below_min", EVerdict.Fail, $"读不出，综合等级 F；印刷测量项本身为 {GradeScale.ToLetter(print)}：多半不是整体印刷变差，检查成像/对焦、码内局部缺损或读码设置", result.Rect)
+                {
+                    Aspect = EFindingAspect.Recognition,
+                });
+            }
+            else if (readOk)
+            {
+                result.Add(new Finding("quality_below_min", _policy.QualityBelowMinWhenReadable, $"可识别，但打印质量 {letter}（{q.Score:F0}分）低于要求 {zone.Options.MinGrade}{limiting}", result.Rect));
+            }
+            else
+            {
+                result.Add(new Finding("quality_below_min", EVerdict.Fail, $"打印质量 {letter}（{q.Score:F0}分）低于要求 {zone.Options.MinGrade}{limiting}", result.Rect));
+            }
         }
         else if (zone.Options.ReviewBelowGrade.HasValue && letter < zone.Options.ReviewBelowGrade.Value)
         {

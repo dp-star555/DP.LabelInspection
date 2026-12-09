@@ -32,6 +32,9 @@ public sealed class ResultRow
 
     public string Reading { get; init; } = "";
 
+    /// <summary>识别结论（可读/不稳/内容不符/读不出），与“质量”列分开。</summary>
+    public string ReadText { get; init; } = "";
+
     public string Expected { get; init; } = "";
 
     public string Quality { get; init; } = "";

@@ -9,7 +9,8 @@ namespace DP.LabelInspection.V2.Quality;
 /// <summary>
 /// 字符打印质量评分（自研，无模板）。逐行二值化 → 连通域 → 按水平重叠合并为字符，计算：
 /// 反差、边缘锐度（模糊/拖墨）、笔画宽度一致性（墨淡变细/洇墨变粗）、笔画空洞率（缺墨/针孔）、
-/// 杂点（飞墨）、识别置信度。综合等级取最差参数（与 ISO 规则一致），分数随缺陷程度连续变化。
+/// 杂点（飞墨）。综合等级取最差参数（与 ISO 规则一致），分数随缺陷程度连续变化。
+/// 识别置信度只作参考输出，不计入印刷质量（识别与质量是两条独立的轴）。
 /// </summary>
 public sealed class TextPrintGrader
 {
@@ -39,7 +40,7 @@ public sealed class TextPrintGrader
     /// <summary><c>characters</c> 不为 null 时填入逐字测量值（位置、空洞、锐度、笔画偏差；等级由 <see cref="CharacterAnalyzer"/> 汇总）。</summary>
     public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings, List<CharacterResult>? characters)
     {
-        var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
+        var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点）" };
         var contrasts = new List<double>();
         var sharpness = new List<double>();
         var strokes = new List<double>();
@@ -216,7 +217,12 @@ public sealed class TextPrintGrader
         if (charConfidences != null && charConfidences.Count > 0)
         {
             double minConf = charConfidences.Min();
-            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), _p.TextConfidence.Continuous(minConf)));
+            // 识别指标，不计入印刷质量：质量差的字可能照样读得准，读不准也可能是字体/模型的原因。
+            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), _p.TextConfidence.Continuous(minConf))
+            {
+                Informational = true,
+                Note = "识别指标，不计入印刷质量等级",
+            });
         }
         else
         {

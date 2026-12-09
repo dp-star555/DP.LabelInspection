@@ -24,6 +24,27 @@ public sealed class QualityResult
 
     public List<QualityMetric> Metrics { get; set; } = new();
 
+    /// <summary>
+    /// 只看印刷测量项的等级（不含“译码”）。ISO 综合等级把译码也算一项，读不出时综合为 F；
+    /// 这个值用来区分“读不出但印得不差”（成像/局部缺损/读码设置）与“印刷本身差”。没有印刷测量项时为 null。
+    /// </summary>
+    public double? PrintOnlyGrade
+    {
+        get
+        {
+            double? worst = null;
+            foreach (QualityMetric m in Metrics)
+            {
+                if (m.Applicable && !m.Informational && m.Key != "decode" && (worst == null || m.Grade < worst))
+                {
+                    worst = m.Grade;
+                }
+            }
+
+            return worst;
+        }
+    }
+
     /// <summary>综合等级由哪个参数决定（最差项）。</summary>
     public string? LimitingMetric { get; set; }
 

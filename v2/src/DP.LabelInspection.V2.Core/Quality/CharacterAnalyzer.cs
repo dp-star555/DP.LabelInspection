@@ -182,10 +182,8 @@ public sealed class CharacterAnalyzer
                 parts.Add((_p.GlyphDifference.Continuous(diff), kind, $"与字库差异 {diff:P0}（缺墨 {c.MissingInk ?? 0:P0}，多墨 {c.ExtraInk ?? 0:P0}）"));
             }
 
-            if (c.Confidence is double conf)
-            {
-                parts.Add((_p.TextConfidence.Continuous(conf), ECharDefect.LowConfidence, $"识别置信度 {conf:F2}"));
-            }
+            // 识别置信度是识别方面的指标，单独给出，不计入该字的印刷等级。
+            c.ReadGrade = c.Confidence is double conf ? Math.Round(_p.TextConfidence.Continuous(conf), 2) : null;
 
             if (parts.Count == 0)
             {

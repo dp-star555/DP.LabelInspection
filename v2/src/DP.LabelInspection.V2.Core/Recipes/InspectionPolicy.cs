@@ -11,6 +11,12 @@ public sealed class InspectionPolicy
     /// <summary>识别置信度不足。</summary>
     public EVerdict LowConfidence { get; set; } = EVerdict.Review;
 
+    /// <summary>
+    /// 能正确读出（内容也对）、但打印质量低于要求时的判定。识别与质量分开：默认仍判 NG（按要求等级出货），
+    /// 只要求“读得出”的现场可设为 Review 或 Pass，质量照常输出、照常进趋势。
+    /// </summary>
+    public EVerdict QualityBelowMinWhenReadable { get; set; } = EVerdict.Fail;
+
     /// <summary>成像条件差（对比度/清晰度不足）。</summary>
     public EVerdict PoorImage { get; set; } = EVerdict.Review;
 

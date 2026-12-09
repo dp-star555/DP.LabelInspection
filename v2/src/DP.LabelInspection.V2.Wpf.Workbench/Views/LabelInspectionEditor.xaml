@@ -162,6 +162,7 @@
                                 <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="110" />
                                 <DataGridTextColumn Header="类型" Binding="{Binding Kind}" Width="70" />
                                 <DataGridTextColumn Header="读数" Binding="{Binding Reading}" Width="2*" />
+                                <DataGridTextColumn Header="识别" Binding="{Binding ReadText}" Width="72" />
                                 <DataGridTextColumn Header="期望" Binding="{Binding Expected}" Width="*" />
                                 <DataGridTextColumn Header="质量" Binding="{Binding Quality}" Width="64" />
                                 <DataGridTextColumn Header="说明" Binding="{Binding Message}" Width="3*" />
