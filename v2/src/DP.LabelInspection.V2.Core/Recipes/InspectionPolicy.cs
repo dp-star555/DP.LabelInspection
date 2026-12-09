@@ -17,6 +17,18 @@ public sealed class InspectionPolicy
     /// </summary>
     public EVerdict QualityBelowMinWhenReadable { get; set; } = EVerdict.Fail;
 
+    /// <summary>
+    /// 是否测识别余量：读出后再在逐级变差（降反差、模糊、噪声）的图上重读，看还能撑几级。
+    /// 每个能读的区域最多多读 4 次，默认关闭；开启后余量结果写入 <see cref="Results.Recognition.Margin"/>。
+    /// </summary>
+    public bool MeasureRecognitionMargin { get; set; }
+
+    /// <summary>识别余量 ≤ 1 级（稍微变差就会读不出）时的判定。识别方面，不影响印刷质量等级。</summary>
+    public EVerdict LowRecognitionMargin { get; set; } = EVerdict.Review;
+
+    /// <summary>识别引擎与第二识别方法（字库模板逐字分类）结论不一致时的判定。</summary>
+    public EVerdict RecognitionDisagreement { get; set; } = EVerdict.Review;
+
     /// <summary>成像条件差（对比度/清晰度不足）。</summary>
     public EVerdict PoorImage { get; set; } = EVerdict.Review;
 

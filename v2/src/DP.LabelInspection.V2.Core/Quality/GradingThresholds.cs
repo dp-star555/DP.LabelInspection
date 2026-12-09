@@ -55,6 +55,9 @@ public sealed class GradingProfile
     /// <summary>同字尺寸偏差：同一个字多次出现时，宽或高与其中位值的相对偏差（挤窄、缩小）。</summary>
     public GradeThresholds TextSameCharSize { get; set; } = new(0.06, 0.10, 0.15, 0.22, false);
 
+    /// <summary>易混余量：最像的另一个字的字库差异 − 与本字字库的差异（越大越不易认错）。识别方面。</summary>
+    public GradeThresholds TextConfusionGap { get; set; } = new(0.30, 0.20, 0.12, 0.06, true);
+
     /// <summary>单字墨色不均：笔画内部灰度标准差 / 反差（色带褶皱、墨量不均、局部褪色）。</summary>
     public GradeThresholds TextInkUniformity { get; set; } = new(0.10, 0.15, 0.22, 0.30, false);
 

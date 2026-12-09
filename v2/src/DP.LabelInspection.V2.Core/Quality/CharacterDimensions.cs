@@ -217,9 +217,22 @@ public sealed class CharacterDimensions
                 c.Dimensions.Add(Score(Position, w.v, w.g, string.Join("，", pos.Select(x => x.note))));
             }
 
+            // 可识别性（识别方面）：识别置信度，以及有字库时的易混余量（离“像另一个字”还有多远），取较差者。
+            var read = new List<(double g, double? v, string note)>();
             if (c.ReadGrade is double rg)
             {
-                c.Dimensions.Add(Score(Readability, c.Confidence, rg, $"识别置信度 {c.Confidence:F2}（识别方面，不计入印刷等级）"));
+                read.Add((rg, c.Confidence, $"识别置信度 {c.Confidence:F2}"));
+            }
+
+            if (c.ConfusionGap is double gap)
+            {
+                read.Add((_p.TextConfusionGap.Continuous(gap), gap, $"易混余量 {gap:P0}（最像“{c.ConfusableWith}”）"));
+            }
+
+            if (read.Count > 0)
+            {
+                var w = read.OrderBy(x => x.g).First();
+                c.Dimensions.Add(Score(Readability, w.v, w.g, string.Join("，", read.Select(x => x.note)) + "（识别方面，不计入印刷等级）"));
             }
         }
 

@@ -121,6 +121,80 @@ public sealed class GlyphComparer
         };
     }
 
+    /// <summary>
+    /// 第二识别方法：每个已配对的字和字库里所有字逐一比对（与识别引擎完全独立的模板法），
+    /// 填写 <see cref="CharacterResult.TemplateChar"/>、<see cref="CharacterResult.ConfusionGap"/>、<see cref="CharacterResult.ConfusableWith"/>。
+    /// 返回与当前字符身份不一致（模板认成别的字，且明显更像）的字。
+    /// </summary>
+    public static List<(int Position, string Assigned, string Template, ImageRect Rect)> CrossCheck(IReadOnlyList<LineLayout> layout, GlyphLibrary library, Func<ImageRect, CharacterResult?> perChar)
+    {
+        var refs = new List<(string Id, GrayImage Img)>();
+        foreach (GlyphReference g in library.Glyphs)
+        {
+            if (!string.IsNullOrEmpty(g.Char) && !string.IsNullOrEmpty(g.Image) && refs.TrueForAll(r => r.Id != g.Char))
+            {
+                refs.Add((g.Char, ImageOps.DecodeReference(g.Image)));
+            }
+        }
+
+        var disagreements = new List<(int, string, string, ImageRect)>();
+        if (refs.Count < 2)
+        {
+            return disagreements;
+        }
+
+        int index = 0;
+        foreach (LineLayout line in layout)
+        {
+            foreach (AlignedUnit u in line.Units)
+            {
+                if (u.Op != EAlignOp.Match || u.Chars.Length != 1 || u.Blocks.Length != 1)
+                {
+                    index += u.Chars.Length;
+                    continue;
+                }
+
+                string id = line.Ids[u.Chars[0]];
+                int position = ++index;
+                (ImageRect rect, GrayImage patch) = line.Blocks[u.Blocks[0]];
+                if (perChar(rect) is not CharacterResult cr)
+                {
+                    continue;
+                }
+
+                // 宽高比差很多的字（“1” 和 “W”）不用比，缩放后差异无意义且费时。
+                double aspect = patch.Width / (double)Math.Max(1, patch.Height);
+                var scores = refs
+                    .Where(r => Math.Abs(Math.Log(aspect / (r.Img.Width / (double)Math.Max(1, r.Img.Height)))) < 0.9 || r.Id == id)
+                    .Select(r => (r.Id, Diff: Measure(patch, r.Img).Difference))
+                    .OrderBy(x => x.Diff)
+                    .ToList();
+                if (scores.Count == 0)
+                {
+                    continue;
+                }
+
+                var best = scores[0];
+                cr.TemplateChar = best.Id;
+                double own = scores.FirstOrDefault(x => x.Id == id).Diff;
+                var other = scores.FirstOrDefault(x => x.Id != id);
+                if (scores.Any(x => x.Id == id) && other.Id != null)
+                {
+                    cr.ConfusionGap = Math.Round(other.Diff - own, 3);
+                    cr.ConfusableWith = other.Id;
+                }
+
+                // 明显更像另一个字（差异小 30% 以上）才算不一致，避免两者都差时来回摇摆。
+                if (best.Id != id && (!scores.Any(x => x.Id == id) || best.Diff < own * 0.7))
+                {
+                    disagreements.Add((position, id, best.Id, rect));
+                }
+            }
+        }
+
+        return disagreements;
+    }
+
     /// <summary>差异比 = 容差带外（缺墨+多墨）像素 / 参考墨迹像素。</summary>
     public static double Difference(GrayImage actual, GrayImage reference, out ImageRect worstBlob)
     {

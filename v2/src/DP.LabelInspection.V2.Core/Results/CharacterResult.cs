@@ -99,6 +99,17 @@ public sealed class CharacterResult
     /// <summary>识别等级 0–4（由识别置信度换算；与印刷等级 <see cref="Grade"/> 分开）。未识别时为 null。</summary>
     public double? ReadGrade { get; set; }
 
+    /// <summary>字库模板逐字分类的结果（第二识别方法）：与字库里所有字比，差异最小的字。没有字库时为 null。</summary>
+    public string? TemplateChar { get; set; }
+
+    /// <summary>
+    /// 易混余量：最像的“别的字”的差异 − 与本字字库的差异。越大越不容易被认错；接近 0 表示这个字已经印得像另一个字（8/B、0/D、1/7）。
+    /// </summary>
+    public double? ConfusionGap { get; set; }
+
+    /// <summary>最容易被认成的另一个字。</summary>
+    public string? ConfusableWith { get; set; }
+
     /// <summary>字库比对判断的缺陷类型（内部用，由汇总步骤并入 <see cref="Defect"/>）。</summary>
     internal ECharDefect GlyphDefect { get; set; }
 

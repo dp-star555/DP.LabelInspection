@@ -48,6 +48,7 @@ public static class GradingCatalog
         new GradingEntry("字符维度", "印刷反差信号 PCS（逐字）", "dim_pcs", Text, g => g.TextPrintContrast, (g, v) => g.TextPrintContrast = v),
         new GradingEntry("字符维度", "同字笔画偏差", "dim_same_stroke", Text, g => g.TextSameCharStroke, (g, v) => g.TextSameCharStroke = v),
         new GradingEntry("字符维度", "相对锐度（单字/全区）", "dim_rel_sharpness", Text, g => g.TextRelativeSharpness, (g, v) => g.TextRelativeSharpness = v),
+        new GradingEntry("字符维度", "易混余量（有字库时）", "dim_confusion_gap", Text, g => g.TextConfusionGap, (g, v) => g.TextConfusionGap = v),
         new GradingEntry("字符维度", "同字尺寸偏差", "dim_same_size", Text, g => g.TextSameCharSize, (g, v) => g.TextSameCharSize = v),
         new GradingEntry("字符维度", "墨色不均（逐字）", "dim_ink_uniformity", Text, g => g.TextInkUniformity, (g, v) => g.TextInkUniformity = v),
         new GradingEntry("字符维度", "边缘毛刺（逐字）", "dim_edge_roughness", Text, g => g.TextEdgeRoughness, (g, v) => g.TextEdgeRoughness = v),

@@ -24,11 +24,11 @@ internal static class MatrixBench
     private const byte Paper = 232;
     private const byte Ink = 28;
 
-    private sealed record Sample(string Name, EZoneKind Kind, string Text, int Module);
+    internal sealed record Sample(string Name, EZoneKind Kind, string Text, int Module);
 
-    private enum EPrint { None, Compress, Smudge, WhiteLine, Dropout, Bleed, Faded }
+    internal enum EPrint { None, Compress, Smudge, WhiteLine, Dropout, Bleed, Faded }
 
-    private static Sample[] Samples()
+    internal static Sample[] Samples()
     {
         return new[]
         {
@@ -67,7 +67,7 @@ internal static class MatrixBench
     }
 
     /// <summary>按模块画码（模块可横向缩放、外扩），再施加打印缺陷。</summary>
-    private static (GrayImage img, ImageRect rect) Render(Sample s, EPrint p)
+    internal static (GrayImage img, ImageRect rect) Render(Sample s, EPrint p)
     {
         BitMatrix m = Encode(s);
         double mx = p == EPrint.Compress ? s.Module * 0.85 : s.Module;

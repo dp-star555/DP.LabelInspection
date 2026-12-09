@@ -284,6 +284,56 @@ public static class ImageOps
     }
 
     /// <summary>整数倍块平均缩小（用于只需要粗尺度信息的分析，如方向/倾斜判断）。</summary>
+    /// <summary>
+    /// 照明拉平：用 k×k 灰度最大值滤波（再平滑）估计纸面亮度，逐像素除以它，使整幅纸面接近同一亮度。
+    /// 用于光照梯度、暗角下读码器全局阈值失效的情况。k 要大于最宽的深色块（条、模块团）。
+    /// </summary>
+    public static GrayImage FlattenIllumination(GrayImage src, int k)
+    {
+        int w = src.Width;
+        int h = src.Height;
+        int r = Math.Max(1, k / 2);
+        var tmp = new byte[w * h];
+        var bg = new byte[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int m = 0;
+                for (int xx = Math.Max(0, x - r); xx <= Math.Min(w - 1, x + r); xx++)
+                {
+                    m = Math.Max(m, src.Pixels[y * w + xx]);
+                }
+
+                tmp[y * w + x] = (byte)m;
+            }
+        }
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int m = 0;
+                for (int yy = Math.Max(0, y - r); yy <= Math.Min(h - 1, y + r); yy++)
+                {
+                    m = Math.Max(m, tmp[yy * w + x]);
+                }
+
+                bg[y * w + x] = (byte)m;
+            }
+        }
+
+        GrayImage smooth = GaussianBlur(new GrayImage(w, h, bg), Math.Max(1, r / 2.0));
+        var dst = new GrayImage(w, h);
+        for (int i = 0; i < dst.Pixels.Length; i++)
+        {
+            double b = Math.Max(16, (int)smooth.Pixels[i]);
+            dst.Pixels[i] = (byte)Math.Clamp(Math.Round(230.0 * src.Pixels[i] / b), 0, 255);
+        }
+
+        return dst;
+    }
+
     public static GrayImage Shrink(GrayImage src, int f)
     {
         if (f <= 1)

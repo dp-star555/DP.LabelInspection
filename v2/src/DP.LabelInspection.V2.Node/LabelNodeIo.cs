@@ -44,6 +44,9 @@ public sealed class LabelNodeOutputs
     /// <summary>印刷质量结论。</summary>
     public EVerdict QualityVerdict { get; init; }
 
+    /// <summary>各区域识别余量的最小值（0–4），未测时为 null。</summary>
+    public int? ReadMargin { get; init; }
+
     /// <summary>未完成的检查（code: 说明）。</summary>
     public IReadOnlyList<string> IncompleteChecks { get; init; } = Array.Empty<string>();
 
@@ -68,6 +71,7 @@ public sealed class LabelNodeOutputs
             NodePorts.Verdict => Verdict,
             NodePorts.ReadVerdict => ReadVerdict,
             NodePorts.QualityVerdict => QualityVerdict,
+            NodePorts.ReadMargin => ReadMargin,
             NodePorts.ChecksComplete => ChecksComplete,
             NodePorts.ImagingProblems => ImagingProblems,
             NodePorts.Readings => Readings,
@@ -107,6 +111,7 @@ public sealed class LabelNodeOutputs
             Verdict = report.Verdict,
             ReadVerdict = report.ReadVerdict,
             QualityVerdict = report.QualityVerdict,
+            ReadMargin = report.Zones.Where(z => z.Recognition?.Margin != null).Select(z => z.Recognition!.Margin).Min(),
             ChecksComplete = incomplete.Count == 0,
             IncompleteChecks = incomplete,
             ImagingProblems = imaging,

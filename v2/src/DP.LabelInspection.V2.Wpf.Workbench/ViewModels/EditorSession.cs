@@ -1382,7 +1382,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                 Name = zr.Name,
                 Kind = zr.Kind.ToDisplay(),
                 Reading = reading,
-                ReadText = zr.ReadStatus.ToDisplay(),
+                ReadText = zr.ReadStatus.ToDisplay() + (zr.Recognition?.Margin is int margin ? $" · 余量{Inspection.RecognitionMargin.Letter(margin)}" : ""),
                 Quality = quality,
                 Verdict = zr.Verdict,
                 Message = msg,
@@ -1554,6 +1554,27 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                 Tone = VerdictPresentation.GradeTone(worst),
                 Note = $"{d.Measured} 个字；{d.Note}",
             });
+        }
+
+        // 识别余量与第二识别方法：识别方面，和印刷质量分开显示。
+        if (zr.Recognition?.Margin is int margin)
+        {
+            string letter = Inspection.RecognitionMargin.Letter(margin);
+            EGrade g = Enum.TryParse(letter, out EGrade parsed) ? parsed : EGrade.F;
+            metrics.Add(new MetricItem
+            {
+                Name = "识别·余量",
+                ValueText = $"{margin}/4 级",
+                Grade = letter,
+                Fraction = margin / 4.0,
+                Tone = VerdictPresentation.GradeTone(g),
+                Note = zr.Recognition.MarginNote ?? "",
+            });
+        }
+
+        if (zr.Recognition?.CrossCheck is string cross)
+        {
+            metrics.Add(new MetricItem { Name = "识别·交叉验证", ValueText = cross.Contains("不一致") ? "不一致" : "一致", Grade = "参考", Tone = Tone.Neutral, Note = cross });
         }
 
         SelectedMetrics.ReplaceAll(metrics);

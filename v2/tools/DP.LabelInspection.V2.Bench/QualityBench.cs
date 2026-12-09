@@ -32,7 +32,7 @@ internal static class QualityBench
     private const byte Paper = 232;
     private const byte Ink = 28;
 
-    private sealed record Cond(string Name, Func<GrayImage, GrayImage> Apply);
+    internal sealed record Cond(string Name, Func<GrayImage, GrayImage> Apply);
 
     private static Cond[] Conditions()
     {
@@ -66,7 +66,7 @@ internal static class QualityBench
         sb.AppendLine("# 打印质量新功能极限工况基准（tools/DP.LabelInspection.V2.Bench --quality）");
         sb.AppendLine();
         var sw = Stopwatch.StartNew();
-        // BENCH_PART=chars|codes|matrix|trend|dims 只跑一部分（调试用）。
+        // BENCH_PART=chars|codes|matrix|trend|dims|scenario 只跑一部分（调试用）。
         string part = Environment.GetEnvironmentVariable("BENCH_PART") ?? "all";
         if (part is "all" or "chars")
         {
@@ -97,6 +97,12 @@ internal static class QualityBench
         {
             await DimensionBench.RunAsync(sb, Conditions().Select(c => (c.Name, c.Apply)).ToList());
             Console.WriteLine($"字符维度 {sw.Elapsed.TotalSeconds:F0}s");
+        }
+
+        if (part is "all" or "scenario")
+        {
+            await ScenarioBench.RunAsync(sb, Conditions().Select(c => (c.Name, c.Apply)).ToList());
+            Console.WriteLine($"识别×质量 {sw.Elapsed.TotalSeconds:F0}s");
         }
 
         Console.WriteLine(sb.ToString());
@@ -480,7 +486,7 @@ internal static class QualityBench
     }
 
     /// <summary>退化改变了图像尺寸（缩小）时按比例换算区域。</summary>
-    private static ImageRect ScaleRect(ImageRect r, GrayImage before, GrayImage after)
+    internal static ImageRect ScaleRect(ImageRect r, GrayImage before, GrayImage after)
     {
         if (before.Width == after.Width && before.Height == after.Height)
         {
@@ -494,9 +500,9 @@ internal static class QualityBench
 
     // ======================= 2. 一维码横向压缩 =======================
 
-    private sealed record CodeSample(string Name, BarcodeFormat Format, string Text, double Module);
+    internal sealed record CodeSample(string Name, BarcodeFormat Format, string Text, double Module);
 
-    private static CodeSample[] CodeSamples()
+    internal static CodeSample[] CodeSamples()
     {
         return new[]
         {
@@ -510,7 +516,7 @@ internal static class QualityBench
     private static readonly double[] Ratios = { 1.0, 0.97, 0.95, 0.92, 0.88, 0.80, 0.65, 0.45 };
 
     /// <summary>按非整数模块宽画一维码（覆盖率灰度过渡），横向压缩比 ratio。</summary>
-    private static (GrayImage img, ImageRect rect) RenderCode(CodeSample s, double ratio, double scale = 1)
+    internal static (GrayImage img, ImageRect rect) RenderCode(CodeSample s, double ratio, double scale = 1)
     {
         BitMatrix m = new MultiFormatWriter().encode(s.Text, s.Format, 0, 1, new Dictionary<EncodeHintType, object> { [EncodeHintType.MARGIN] = 0 });
         double module = s.Module * ratio * scale;

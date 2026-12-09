@@ -161,6 +161,10 @@ internal sealed class ZoneProcessor
                     }
 
                     ContentVerifier.Verify(zone, rec, result);
+                    if (_policy.MeasureRecognitionMargin && rec.Reliable)
+                    {
+                        ProbeTextMargin(image, zone, rect, lines, rec, result, ct);
+                    }
                 }
             }
         }
@@ -245,6 +249,23 @@ internal sealed class ZoneProcessor
             var map = result.Characters.ToLookup(c => c.Rect);
             QualityMetric metric = new GlyphComparer(_grading).Compare(layout, library, result.Findings, r => map[r].FirstOrDefault());
             result.Quality!.AddAndRecompute(metric);
+
+            // 第二识别方法：字库模板逐字分类。识别引擎给出身份时用来交叉验证；开启识别余量时也算每个字的易混余量。
+            if ((!fromExpected || _policy.MeasureRecognitionMargin) && result.Recognition != null)
+            {
+                var disagreements = GlyphComparer.CrossCheck(layout, library, r => map[r].FirstOrDefault());
+                string source = fromExpected ? "期望值" : "识别结果";
+                result.Recognition.CrossCheck = disagreements.Count == 0
+                    ? $"字库模板逐字分类与{source}一致"
+                    : $"字库模板与{source}不一致：" + string.Join("，", disagreements.Select(d => $"第 {d.Position} 字 {d.Assigned}→{d.Template}"));
+                if (!fromExpected)
+                {
+                    foreach (var d in disagreements)
+                    {
+                        result.Add(new Finding("recognition_disagreement", _policy.RecognitionDisagreement, $"第 {d.Position} 字识别为“{d.Assigned}”，字库模板更像“{d.Template}”：两种识别方法结论不同，请人工确认", d.Rect));
+                    }
+                }
+            }
         }
 
         analyzer.Grade(result.Characters);
@@ -291,6 +312,12 @@ internal sealed class ZoneProcessor
                         break;
                     }
                 }
+
+                // 光照不均（梯度、暗角、局部阴影）会让读码器的全局阈值失效：拉平照明后再试一次。印刷没问题却读不出时最常见的成像原因之一。
+                if (raw.Count == 0)
+                {
+                    raw = _engines.BarcodeReader.Read(ImageOps.FlattenIllumination(crop, Math.Max(31, Math.Min(crop.Width, crop.Height) / 6) | 1), kind, ct);
+                }
             }
 
             readings = raw
@@ -336,6 +363,18 @@ internal sealed class ZoneProcessor
             };
             result.Recognition = rec;
             ContentVerifier.Verify(zone, rec, result);
+            if (_policy.MeasureRecognitionMargin && _engines.BarcodeReader != null)
+            {
+                ImageRect readRect = rect.Inflate(Math.Max(8, rect.Width / 10), Math.Max(8, rect.Height / 10)).ClampTo(image.Width, image.Height);
+                IBarcodeReader reader = _engines.BarcodeReader;
+                string expectedText = primary.Text;
+                MarginResult margin = RecognitionMargin.Probe(image.Crop(readRect), img =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return reader.Read(img, kind, ct).Any(r => r.Text == expectedText);
+                });
+                ApplyMargin(rec, margin, rect, result);
+            }
         }
 
         if ((tasks & EZoneTasks.Grade) != 0)
@@ -354,6 +393,40 @@ internal sealed class ZoneProcessor
             {
                 result.Quality = new MatrixCodeGrader(_grading) { LayoutObstacles = neighbors }.Grade(image, rect, primary, decoded, zone.Options.CheckQuietZone, result.Findings, kind == EZoneKind.DataMatrix);
             }
+        }
+    }
+
+    /// <summary>文字识别余量：整个区域一起变差，逐行重新识别，每行内容不变且置信度仍达标才算“还能读”。</summary>
+    private void ProbeTextMargin(GrayImage image, Zone zone, ImageRect rect, List<ImageRect> lines, Recognition rec, ZoneResult result, CancellationToken ct)
+    {
+        ITextRecognizer ocr = _engines.TextRecognizer!;
+        ImageRect area = lines.Aggregate(rect, (a, l) => a.Union(l)).ClampTo(image.Width, image.Height);
+        MarginResult margin = RecognitionMargin.Probe(image.Crop(area), img =>
+        {
+            for (int i = 0; i < lines.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                ImageRect l = lines[i].Offset(-area.X, -area.Y).ClampTo(img.Width, img.Height);
+                TextRecognition tr = ocr.Recognize(img.Crop(l), ct);
+                if (tr.Text != rec.Lines[i].Text || tr.Confidence < zone.Options.MinConfidence)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+        ApplyMargin(rec, margin, rect, result);
+    }
+
+    private void ApplyMargin(Recognition rec, MarginResult margin, ImageRect rect, ZoneResult result)
+    {
+        rec.Margin = margin.Margin;
+        rec.MarginLevels = new Dictionary<string, int>(margin.Levels);
+        rec.MarginNote = margin.Note;
+        if (margin.Margin <= 1)
+        {
+            result.Add(new Finding("recognition_margin_low", _policy.LowRecognitionMargin, $"识别余量 {RecognitionMargin.Letter(margin.Margin)}（{margin.Note}）。现在读得出，但现场稍有变化就可能读不出", rect));
         }
     }
 

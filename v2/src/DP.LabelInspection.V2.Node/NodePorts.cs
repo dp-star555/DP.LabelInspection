@@ -21,6 +21,7 @@ public static class NodePorts
     public const string Verdict = "verdict";
     public const string ReadVerdict = "read_verdict";
     public const string QualityVerdict = "quality_verdict";
+    public const string ReadMargin = "read_margin";
     public const string ChecksComplete = "checks_complete";
     public const string ImagingProblems = "imaging_problems";
     public const string Readings = "readings";
@@ -37,6 +38,7 @@ public static class NodePorts
         new NodePort(Verdict, "判定", EPortDirection.Output, "EVerdict（OK/NG/复核/错误）", "产品结论；下游条件节点按它分支"),
         new NodePort(ReadVerdict, "识别结论", EPortDirection.Output, "EVerdict", "只看识别与内容：读不出、读不准、内容不符。质量差但读得出的标签这里是 OK"),
         new NodePort(QualityVerdict, "质量结论", EPortDirection.Output, "EVerdict", "只看印刷质量：等级、粘连断笔漏印、压缩、污点。与识别结论分开，便于“读得出但印得差”单独分流或统计"),
+        new NodePort(ReadMargin, "识别余量", EPortDirection.Output, "int?（0–4）", "各区域识别余量的最小值：图像逐级变差后还能读出几级。需在策略里开启“测识别余量”，未开启或无可读区域时为 null。余量低说明现在读得出、但现场稍有变化就可能读不出"),
         new NodePort(ChecksComplete, "检查完整", EPortDirection.Output, "bool + 未完成项", "所有要求的识别/评级都实际执行了；false 不等于发现缺陷"),
         new NodePort(ImagingProblems, "成像问题", EPortDirection.Output, "string[]", "image_noisy / image_glare / code_perspective / code_low_resolution 等成像方面的问题，提示调相机与光源，不是印刷 NG"),
         new NodePort(Readings, "读数", EPortDirection.Output, "Dictionary<区域, string[]>", "一个区域可以有多个码，不只取第一个"),
