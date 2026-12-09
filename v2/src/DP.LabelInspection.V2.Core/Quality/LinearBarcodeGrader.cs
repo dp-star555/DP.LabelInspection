@@ -24,6 +24,12 @@ public sealed class LinearBarcodeGrader
 
     public int ScanCount { get; init; } = 10;
 
+    /// <summary>
+    /// 良品上测得的标准宽高比（条码宽度 / 条高）。设置后检查横向压缩或拉伸：宽高比与拍摄距离无关，
+    /// 打印走纸打滑、步进或打印头分辨率设置错误时条码横向被压缩，窄条窄空挤没，常常直接读不出。
+    /// </summary>
+    public double? ReferenceAspect { get; init; }
+
     public QualityResult Grade(
         GrayImage image,
         ImageRect symbolRect,
@@ -138,6 +144,41 @@ public sealed class LinearBarcodeGrader
         }
 
         result.Metrics.Add(new QualityMetric("x_dimension", "模块宽 X", scans.Average(s => s.X), 4, "px") { Informational = true });
+        double symbolWidth = ImageOps.Median(scans.Select(s => s.SymbolWidth).ToArray());
+        double aspect = symbolWidth / Math.Max(1, barBottom - barTop);
+        result.Metrics.Add(new QualityMetric("symbol_width", "条码宽度", Math.Round(symbolWidth, 1), 4, "px") { Informational = true });
+        result.Metrics.Add(new QualityMetric("symbol_aspect", "宽高比", Math.Round(aspect, 4), 4) { Informational = true, Note = "条码宽度 / 条高，与拍摄距离无关；可设为标准值检查横向压缩" });
+        result.Metrics.Add(new QualityMetric("narrow_element", "最窄条/空", Math.Round(scans.Average(s => s.NarrowestElement), 2), 4, "px") { Informational = true });
+        if (ReferenceAspect is double refA && refA > 0 && aspect / refA > 1.5)
+        {
+            // 比标准宽 50% 以上不是走纸问题能造成的：多半是条区没找准（倾斜很大、码读不出时连带了旁边的墨迹），不据此判定。
+            result.Metrics.Add(new QualityMetric("width_deviation", "横向尺寸偏差", Math.Round(aspect / refA - 1, 4), 0, "", applicable: false)
+            {
+                Note = $"宽高比 {aspect:F3} 是标准 {refA:F3} 的 {aspect / refA:F1} 倍，条区范围可能没找准，未判定",
+            });
+        }
+        else if (ReferenceAspect is double reference2 && reference2 > 0)
+        {
+            double reference = reference2;
+            double ratio = aspect / reference;
+            double dev = Math.Abs(ratio - 1);
+            double g = _p.BarcodeWidthDeviation.Continuous(dev);
+            string dir = ratio < 1 ? "压缩" : "拉伸";
+            result.Metrics.Add(new QualityMetric("width_deviation", "横向尺寸偏差", Math.Round(dev, 4), g)
+            {
+                Note = dev < 0.005 ? $"与标准宽高比 {reference:F3} 一致" : $"相对标准宽高比 {reference:F3} 横向{dir} {dev:P1}",
+            });
+            if (g < result.Grade)
+            {
+                result.Grade = g;
+            }
+
+            if (_p.BarcodeWidthDeviation.Discrete(dev) <= 1)
+            {
+                findings.Add(new Finding(ratio < 1 ? "barcode_compressed" : "barcode_stretched", EVerdict.Fail,
+                    $"条码横向{dir} {dev:P0}（宽高比 {aspect:F3}，标准 {reference:F3}），检查打印机走纸/步进与打印分辨率设置", zone));
+            }
+        }
         result.Metrics.Add(new QualityMetric("print_growth", "印刷增益", scans.Average(s => s.Growth), 4, "X") { Informational = true, Note = "条宽相对理论值的扩展，正值为墨迹扩散" });
         result.Metrics.Add(new QualityMetric("scan_count", "有效扫描线", scans.Count, 4, "") { Informational = true });
 
@@ -547,6 +588,8 @@ public sealed class LinearBarcodeGrader
             Mod = mod,
             Defects = defects,
             X = x,
+            SymbolWidth = FlatExtent(p, zoneStart, zEnd) ?? edges[^1] - edges[0],
+            NarrowestElement = widths.Min(),
             RminGrade = rmin <= 0.5 * rmax ? 4 : 0,
             ScGrade = _p.SymbolContrast.Discrete(sc),
             EcGrade = ecMin >= _p.MinEdgeContrast ? 4 : 0,
@@ -646,6 +689,65 @@ public sealed class LinearBarcodeGrader
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// 条码总宽：先用滑动最大值（背景包络）把剖面拉平再取首末条边缘。
+    /// 全局阈值在光照梯度下会把偏暗一侧的静区当成条（或把偏亮一侧的浅条漏掉），
+    /// 宽度偏差直接变成"压缩/拉伸"误报；拉平后只看局部反差，与光照无关。
+    /// </summary>
+    internal static double? FlatExtent(double[] p, int zoneStart, int zEnd)
+    {
+        int len = zEnd - zoneStart;
+        if (len < 16)
+        {
+            return null;
+        }
+
+        int w = Math.Max(8, len / 12);
+        var f = new double[p.Length];
+        double fmin = double.MaxValue;
+        for (int i = zoneStart; i < zEnd; i++)
+        {
+            double env = 0;
+            for (int j = Math.Max(zoneStart, i - w); j <= Math.Min(zEnd - 1, i + w); j++)
+            {
+                env = Math.Max(env, p[j]);
+            }
+
+            f[i] = env > 1e-6 ? p[i] / env : 1;
+            fmin = Math.Min(fmin, f[i]);
+        }
+
+        if (fmin > 0.8)
+        {
+            return null;
+        }
+
+        double th = (1 + fmin) / 2;
+        int first = -1;
+        int last = -1;
+        for (int i = zoneStart; i < zEnd; i++)
+        {
+            if (f[i] < th)
+            {
+                if (first < 0)
+                {
+                    first = i;
+                }
+
+                last = i;
+            }
+        }
+
+        if (first < 0 || last <= first)
+        {
+            return null;
+        }
+
+        double left = first > zoneStart ? Cross(f, first, th) : first;
+        double right = last + 1 < zEnd ? Cross(f, last + 1, th) : last + 1;
+        return right - left;
     }
 
     private static double Cross(double[] p, int i, double gt)

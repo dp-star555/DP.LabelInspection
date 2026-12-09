@@ -33,6 +33,9 @@ public sealed class LabelNodeConfig
     /// <summary>复核项收集：判“复核”（可选也含 NG）的图像与报告写到现场目录，之后在 Studio 里逐条确认，作为样本库。</summary>
     public ReviewCaptureSettings ReviewCapture { get; set; } = new();
 
+    /// <summary>质量趋势状态目录（基线与最近样本，重启后接着用）；为空时只在内存中保存，重启后重新建立基线。预警参数在配方的 Trend 里。</summary>
+    public string? TrendDirectory { get; set; }
+
     public string Serialize()
     {
         return JsonSerializer.Serialize(this, JsonOptions.Default);

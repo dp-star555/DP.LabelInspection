@@ -21,7 +21,7 @@ namespace DP.LabelInspection.V2.Bench;
 /// 逐项施加成像退化（倾斜、模糊、噪声、光照不均、曝光、低反差、低分辨率、反光、出框），
 /// 每种工况分别检测“良品”和“带缺陷”（纸面墨点、条码白线）两张图，统计：
 /// 读码是否正确、分区是否正确、良品上的误报、缺陷是否检出、耗时与各阶段耗时。
-/// 用法：dotnet run -c Release [-- 输出.md] [过滤关键字]
+/// 用法：dotnet run -c Release [-- 输出.md] [过滤关键字]；打印质量新功能（逐字缺陷、条码横向压缩、趋势预警）：-- --quality [输出.md]
 /// </summary>
 internal static class Program
 {
@@ -33,6 +33,11 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         string? output = args.FirstOrDefault(a => a.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+        if (args.Contains("--quality"))
+        {
+            return await QualityBench.RunAsync(output);
+        }
+
         string? filter = args.FirstOrDefault(a => !a.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
         var engines = new InspectionEngines { BarcodeReader = new ZxingBarcodeReader(), TextRecognizer = new FontRecognizer() };
         var inspector = new LabelInspector(engines);

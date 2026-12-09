@@ -129,6 +129,8 @@ public sealed class NodeTests : IDisposable
         Assert.Equal(config.ComputeDigest(), ok.ConfigDigest);
         Assert.Equal("C-1", ok.CycleId);
         Assert.Equal(EVerdict.Pass, ok.Get(NodePorts.Verdict));
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<Trends.TrendAlert>>(ok.Get(NodePorts.QualityAlerts)));
+        Assert.Contains(NodePorts.All, p => p.Key == NodePorts.QualityAlerts);
 
         LabelNodeOutputs ng = await node.ExecuteAsync(new LabelNodeInputs(img, new JobData("J2", new Dictionary<string, string> { ["PartNo"] = "XX99999" })));
         Assert.Equal(EVerdict.Fail, ng.Verdict);

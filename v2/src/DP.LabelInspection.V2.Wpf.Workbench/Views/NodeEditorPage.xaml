@@ -88,6 +88,11 @@
                             <TextBlock Text="目录" Style="{StaticResource FieldLabel}" Width="40" />
                             <TextBox Text="{Binding ReviewDirectory, UpdateSourceTrigger=LostFocus}" Style="{StaticResource MonoBox}" />
                         </DockPanel>
+                        <DockPanel Margin="0,8,0,0" ToolTip="质量趋势预警的基线与最近样本存到这里，节点重启后接着用；留空则只在内存中记录。预警参数在配方“设置”页">
+                            <Button DockPanel.Dock="Right" Content="浏览…" Command="{Binding BrowseTrendDirectoryCommand}" Margin="6,0,0,0" />
+                            <TextBlock Text="质量趋势目录" Style="{StaticResource FieldLabel}" Width="84" />
+                            <TextBox Text="{Binding TrendDirectory, UpdateSourceTrigger=LostFocus}" Style="{StaticResource MonoBox}" />
+                        </DockPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Text="“判定”与“检查完整”是两回事：检查完整 = false 表示有要求的识别 / 评级没有真正执行（例如模型未加载），不代表发现了缺陷。下游请分别处理。" />
                     </StackPanel>

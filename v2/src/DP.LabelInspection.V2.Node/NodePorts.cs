@@ -24,6 +24,7 @@ public static class NodePorts
     public const string Readings = "readings";
     public const string Report = "report";
     public const string ConfigDigest = "config_digest";
+    public const string QualityAlerts = "quality_alerts";
 
     public static IReadOnlyList<NodePort> All { get; } = new[]
     {
@@ -36,6 +37,7 @@ public static class NodePorts
         new NodePort(ImagingProblems, "成像问题", EPortDirection.Output, "string[]", "image_noisy / image_glare / image_poor 等，提示调相机与光源"),
         new NodePort(Readings, "读数", EPortDirection.Output, "Dictionary<区域, string[]>", "一个区域可以有多个码，不只取第一个"),
         new NodePort(Report, "完整报告", EPortDirection.Output, "InspectionReport", "区域、发现、绑定、阶段耗时、旋正/纠偏角度"),
+        new NodePort(QualityAlerts, "质量趋势预警", EPortDirection.Output, "TrendAlert[]", "打印质量比基线明显下滑、接近下限或尺寸漂移（标签仍可能合格）；IsNew 为本张新出现，可只在新出现时提醒换色带/清洁打印头"),
         new NodePort(ConfigDigest, "配置摘要", EPortDirection.Output, "string", "本次实际使用的配置包 SHA-256"),
     };
 }

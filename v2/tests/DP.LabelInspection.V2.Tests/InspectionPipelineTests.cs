@@ -262,7 +262,7 @@ public class InspectionPipelineTests
     public async Task Invalid_recipe_returns_error_report()
     {
         var recipe = new InspectionRecipe();
-        recipe.Zones.Add(new Zone { Id = "x", Kind = EZoneKind.Text, Rect = new ImageRect(0, 0, 50, 20), Tasks = EZoneTasks.Grade, Content = new ContentRule { Expected = "A" } });
+        recipe.Zones.Add(new Zone { Id = "x", Kind = EZoneKind.Text, Rect = new ImageRect(0, 0, 50, 20), Tasks = EZoneTasks.Grade, Content = new ContentRule { Pattern = "^A$" } });
         recipe.Bindings.Add(new FieldBinding { TargetZoneId = "nope", SourceKey = "a" });
         InspectionReport r = await new LabelInspector(TestEngines.Create()).InspectAsync(new InspectionRequest(LabelFactory.Blank(), recipe));
         Assert.Equal(EVerdict.Error, r.Verdict);

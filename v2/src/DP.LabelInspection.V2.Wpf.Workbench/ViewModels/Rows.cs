@@ -16,6 +16,9 @@ public enum EResultGroup
     Review,
     Imaging,
     Error,
+
+    /// <summary>质量趋势预警（不是本张的判定）。</summary>
+    Trend,
 }
 
 /// <summary>结果表一行。</summary>
@@ -44,10 +47,18 @@ public sealed class ResultRow
     /// <summary>成像问题（噪声、反光、对比度）单独归类，提示调光源/相机，而不是印刷 NG。</summary>
     public bool IsImaging { get; init; }
 
+    /// <summary>质量趋势预警行：标签可能仍合格，只提示打印在变差。</summary>
+    public bool IsTrend { get; init; }
+
     public EResultGroup Group
     {
         get
         {
+            if (IsTrend)
+            {
+                return EResultGroup.Trend;
+            }
+
             if (IsImaging)
             {
                 return EResultGroup.Imaging;
@@ -65,12 +76,12 @@ public sealed class ResultRow
 
     public Tone Tone
     {
-        get { return IsImaging ? Tone.Imaging : VerdictPresentation.ToTone(Verdict); }
+        get { return IsTrend ? Tone.Review : IsImaging ? Tone.Imaging : VerdictPresentation.ToTone(Verdict); }
     }
 
     public string VerdictText
     {
-        get { return IsImaging ? "成像" : VerdictPresentation.ToText(Verdict); }
+        get { return IsTrend ? "预警" : IsImaging ? "成像" : VerdictPresentation.ToText(Verdict); }
     }
 
     public string ElapsedText
@@ -296,4 +307,20 @@ public sealed class ThresholdRow : ObservableObject
         RaiseMany(nameof(A), nameof(B), nameof(C), nameof(D));
         ShowCurrent(_lastValue);
     }
+}
+
+/// <summary>逐字结果一行。</summary>
+public sealed class CharacterRow
+{
+    public int Number { get; init; }
+
+    public string Char { get; init; } = "";
+
+    public string Grade { get; init; } = "";
+
+    public string Defect { get; init; } = "";
+
+    public string Detail { get; init; } = "";
+
+    public Tone Tone { get; init; }
 }

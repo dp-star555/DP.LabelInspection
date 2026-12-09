@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 
 namespace DP.LabelInspection.V2.Imaging;
@@ -95,6 +96,66 @@ public static class Thresholding
         }
 
         return threshold;
+    }
+
+    /// <summary>
+    /// 文字行二值化：行内背景（按列取亮端再横向取包络）基本一致时与全局 Otsu 完全相同；
+    /// 背景沿行明显变化（光照梯度/阴影，亮暗比 &gt; 1.15）时先按列把背景拉平再 Otsu，
+    /// 否则偏暗一端的字会变粗粘连、偏亮一端的细笔画会断。
+    /// </summary>
+    public static BinaryMask TextLine(GrayImage crop)
+    {
+        int w = crop.Width;
+        int h = crop.Height;
+        if (w < 8 || h < 4)
+        {
+            return Global(crop, Otsu(Histogram(crop)));
+        }
+
+        var col = new double[w];
+        var buf = new byte[h];
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                buf[y] = crop[x, y];
+            }
+
+            Array.Sort(buf);
+            col[x] = buf[Math.Min(h - 1, (int)(0.9 * h))];
+        }
+
+        int win = Math.Max(4, h);
+        var env = new double[w];
+        for (int x = 0; x < w; x++)
+        {
+            double m = 0;
+            for (int k = Math.Max(0, x - win); k <= Math.Min(w - 1, x + win); k++)
+            {
+                m = Math.Max(m, col[k]);
+            }
+
+            env[x] = Math.Max(1, m);
+        }
+
+        double lo = env.Min();
+        double hi = env.Max();
+        if (hi / lo <= 1.15)
+        {
+            return Global(crop, Otsu(Histogram(crop)));
+        }
+
+        double target = env.Average();
+        var flat = new GrayImage(w, h);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                flat[x, y] = (byte)Math.Clamp(Math.Round(crop[x, y] * target / env[x]), 0, 255);
+            }
+        }
+
+        return Global(flat, Otsu(Histogram(flat)));
     }
 
     public static BinaryMask Global(GrayImage image, int threshold)

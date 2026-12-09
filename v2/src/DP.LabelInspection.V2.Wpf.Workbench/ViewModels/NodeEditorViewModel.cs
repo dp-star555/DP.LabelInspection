@@ -89,6 +89,7 @@ public sealed class NodeEditorViewModel : ObservableObject
     private string _cycleId = "";
     private bool _reviewEnabled;
     private string _reviewDirectory = "";
+    private string _trendDirectory = "";
     private bool _reviewIncludeFail;
 
     public NodeEditorViewModel(IWorkbenchHost host, EditorSession workbench)
@@ -116,6 +117,15 @@ public sealed class NodeEditorViewModel : ObservableObject
             if (dir != null)
             {
                 ReviewDirectory = dir;
+            }
+        });
+
+        BrowseTrendDirectoryCommand = new RelayCommand(() =>
+        {
+            string? dir = _host.Dialogs.PickFolder("选择质量趋势状态目录（基线与最近样本存到这里，节点重启后接着用）");
+            if (dir != null)
+            {
+                TrendDirectory = dir;
             }
         });
 
@@ -238,6 +248,21 @@ public sealed class NodeEditorViewModel : ObservableObject
 
     public ICommand BrowseReviewDirectoryCommand { get; }
 
+    /// <summary>质量趋势状态目录；空表示只在内存中记录（节点重启后重新建立基线）。</summary>
+    public string TrendDirectory
+    {
+        get { return _trendDirectory; }
+        set
+        {
+            if (Set(ref _trendDirectory, value ?? ""))
+            {
+                Refresh();
+            }
+        }
+    }
+
+    public ICommand BrowseTrendDirectoryCommand { get; }
+
     public string CycleId
     {
         get { return _cycleId; }
@@ -314,6 +339,7 @@ public sealed class NodeEditorViewModel : ObservableObject
             Directory = _reviewDirectory.Trim(),
             IncludeFail = _reviewIncludeFail,
         };
+        config.TrendDirectory = string.IsNullOrWhiteSpace(_trendDirectory) ? null : _trendDirectory.Trim();
         return config;
     }
 
@@ -388,9 +414,10 @@ public sealed class NodeEditorViewModel : ObservableObject
         _reviewEnabled = config.ReviewCapture.Enabled;
         _reviewDirectory = config.ReviewCapture.Directory;
         _reviewIncludeFail = config.ReviewCapture.IncludeFail;
+        _trendDirectory = config.TrendDirectory ?? "";
         Session.ApplyRecipe(config.Recipe, null);
         _savedDigest = config.ComputeDigest();
-        RaiseMany(nameof(Title), nameof(PathText), nameof(ExpectJobData), nameof(Note), nameof(ReviewEnabled), nameof(ReviewDirectory), nameof(ReviewIncludeFail));
+        RaiseMany(nameof(Title), nameof(PathText), nameof(ExpectJobData), nameof(Note), nameof(ReviewEnabled), nameof(ReviewDirectory), nameof(ReviewIncludeFail), nameof(TrendDirectory));
         string? sample = _samples.FirstOrDefault(File.Exists);
         if (sample != null)
         {

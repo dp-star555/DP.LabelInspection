@@ -15,12 +15,29 @@ public sealed class TextPrintGrader
 {
     private readonly GradingProfile _p;
 
+    /// <summary>区域内至少这么多字才评单字笔画偏差。</summary>
+    public const int MinCharsForStroke = 5;
+
     public TextPrintGrader(GradingProfile? profile = null)
     {
         _p = profile ?? GradingProfile.Default;
     }
 
+    /// <summary>
+    /// 已知的字符内容（固定期望值或可靠识别结果）。给出时，内容里的小标点（. : , ; - 等）
+    /// 对应的小墨块不算杂点——否则冒号、句点会被当成飞墨把整区等级拉到 D。
+    /// </summary>
+    public string? KnownText { get; init; }
+
+    private const string SmallMarks = ".:,;'`\"·。，、：；-_~．";
+
     public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings)
+    {
+        return Grade(image, lineRects, charConfidences, findings, null);
+    }
+
+    /// <summary><c>characters</c> 不为 null 时填入逐字测量值（位置、空洞、锐度、笔画偏差；等级由 <see cref="CharacterAnalyzer"/> 汇总）。</summary>
+    public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings, List<CharacterResult>? characters)
     {
         var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
         var contrasts = new List<double>();
@@ -28,20 +45,20 @@ public sealed class TextPrintGrader
         var strokes = new List<double>();
         var voids = new List<(double ratio, ImageRect rect)>();
         var spots = new List<(double ratio, ImageRect rect)>();
+        var smallGroups = new List<(double ratio, ImageRect rect, bool inBand, double fill)>();
         int charCount = 0;
+        var zoneChars = new List<(CharacterResult cr, double sw)>();
 
-        foreach (ImageRect lr in lineRects)
+        for (int lineIndex = 0; lineIndex < lineRects.Count; lineIndex++)
         {
-            ImageRect r = lr.ClampTo(image.Width, image.Height);
+            ImageRect r = lineRects[lineIndex].ClampTo(image.Width, image.Height);
             if (r.Width < 4 || r.Height < 4)
             {
                 continue;
             }
 
             GrayImage crop = image.Crop(r);
-            int[] hist = Thresholding.Histogram(crop);
-            int t = Thresholding.Otsu(hist);
-            BinaryMask ink = Thresholding.Global(crop, t);
+            BinaryMask ink = Thresholding.TextLine(crop);
             double inkMean = ImageOps.Mean(crop, ink, true);
             double bgMean = ImageOps.Mean(crop, ink, false);
             if (double.IsNaN(inkMean) || double.IsNaN(bgMean))
@@ -68,13 +85,18 @@ public sealed class TextPrintGrader
             (float[] gx, float[] gy) = Gradient.Sobel(crop);
             double contrastPx = Math.Max(1, bgMean - inkMean);
 
+            var normal = chars.Where(c => c.Area >= medianArea * 0.12).ToList();
+            int bandTop = normal.Count > 0 ? normal.Min(c => c.Bounds.Y) : 0;
+            int bandBottom = normal.Count > 0 ? normal.Max(c => c.Bounds.Bottom) : crop.Height;
             foreach (CharGroup c in chars)
             {
                 if (c.Area < medianArea * 0.12)
                 {
                     // 远小于正常字符：视为杂点（标点等已在分组时与邻近字符分离，按面积比例评级）。
                     double ratio = c.Area / Math.Max(1, medianHeight * medianHeight);
-                    spots.Add((ratio, c.Bounds.Offset(r.X, r.Y)));
+                    bool inBand = c.Bounds.Y >= bandTop - 1 && c.Bounds.Bottom <= bandBottom + 1;
+                    double fill = c.Area / (double)Math.Max(1, c.Bounds.Width * c.Bounds.Height);
+                    smallGroups.Add((ratio, c.Bounds.Offset(r.X, r.Y), inBand, fill));
                     continue;
                 }
 
@@ -118,7 +140,41 @@ public sealed class TextPrintGrader
                 }
 
                 double sw = n > 0 ? 4.0 * dtSum / n : 2;
-                voids.Add((VoidRatio(cm, sw), c.Bounds.Offset(r.X, r.Y)));
+                double voidRatio = VoidRatio(cm, sw);
+                voids.Add((voidRatio, c.Bounds.Offset(r.X, r.Y)));
+                if (characters != null)
+                {
+                    var cr = new CharacterResult
+                    {
+                        Line = lineIndex,
+                        Rect = c.Bounds.Offset(r.X, r.Y),
+                        VoidRatio = Math.Round(voidRatio, 4),
+                        Sharpness = edges > 0 ? Math.Round(edgeSum / edges / (4 * contrastPx), 3) : null,
+                    };
+                    zoneChars.Add((cr, sw));
+                }
+            }
+        }
+
+        // 单字笔画偏差：以全区域笔画宽度的 75 分位为基准（墨淡/断续的字往往成片出现，用中位数会把正常字误判为“偏粗”）。
+        // 字太少时基准不可靠，不给偏差。
+        if (characters != null && zoneChars.Count > 0)
+        {
+            double[] sws = zoneChars.Select(c => c.sw).OrderBy(v => v).ToArray();
+            double reference = sws[(int)Math.Floor(0.75 * (sws.Length - 1))];
+            foreach ((CharacterResult cr, double sw) in zoneChars)
+            {
+                cr.StrokeDeviation = zoneChars.Count >= MinCharsForStroke && reference > 0 ? Math.Round(sw / reference - 1, 3) : null;
+                cr.Index = characters.Count;
+                characters.Add(cr);
+            }
+        }
+
+        if (characters != null && charConfidences != null && charConfidences.Count == characters.Count)
+        {
+            for (int i = 0; i < characters.Count; i++)
+            {
+                characters[i].Confidence = Math.Round(charConfidences[i], 3);
             }
         }
 
@@ -137,6 +193,20 @@ public sealed class TextPrintGrader
         res.Metrics.Add(new QualityMetric("stroke_variation", "笔画宽度变异", Math.Round(strokeCv, 3), _p.TextStrokeVariation.Continuous(strokeCv)) { Note = $"平均笔画 {strokes.DefaultIfEmpty(0).Average():F1}px" });
         (double ratio, ImageRect rect) worstVoid = voids.OrderByDescending(v => v.ratio).FirstOrDefault();
         res.Metrics.Add(new QualityMetric("void_ratio", "笔画空洞率", Math.Round(worstVoid.ratio, 3), _p.TextVoidRatio.Continuous(worstVoid.ratio)));
+        // 内容里有几个小标点就豁免几个小墨块：优先豁免落在字符行带内、实心的（标点的样子），其余照常算杂点。
+        int marks = KnownText?.Count(ch => SmallMarks.Contains(ch)) ?? 0;
+        int exempt = 0;
+        foreach (var g in smallGroups.OrderByDescending(g => g.inBand).ThenByDescending(g => g.fill))
+        {
+            if (exempt < marks && g.inBand)
+            {
+                exempt++;
+                continue;
+            }
+
+            spots.Add((g.ratio, g.rect));
+        }
+
         (double ratio, ImageRect rect) worstSpot = spots.OrderByDescending(s => s.ratio).FirstOrDefault();
         res.Metrics.Add(new QualityMetric("spots", "杂点", Math.Round(worstSpot.ratio, 4), _p.TextSpotRatio.Continuous(worstSpot.ratio)) { Note = $"{spots.Count} 处" });
         if (charConfidences != null && charConfidences.Count > 0)

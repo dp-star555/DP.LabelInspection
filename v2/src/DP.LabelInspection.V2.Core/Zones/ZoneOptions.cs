@@ -37,6 +37,9 @@ public sealed class ZoneOptions
     /// <summary>检查静区（码两侧空白）。</summary>
     public bool CheckQuietZone { get; set; } = true;
 
+    /// <summary>一维码标准宽高比（条码宽度 / 条高，良品上采集）；设置后检查横向压缩/拉伸。null 表示不检查。</summary>
+    public double? BarcodeReferenceAspect { get; set; }
+
     // ---------- 空白/图形 ----------
 
     /// <summary>空白区：允许的最大污点面积（像素），超过即 NG。</summary>

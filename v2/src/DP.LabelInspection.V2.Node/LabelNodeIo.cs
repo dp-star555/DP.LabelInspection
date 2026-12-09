@@ -49,6 +49,9 @@ public sealed class LabelNodeOutputs
 
     public string ConfigDigest { get; init; } = "";
 
+    /// <summary>质量趋势预警（与 <see cref="InspectionReport.TrendAlerts"/> 相同）。</summary>
+    public IReadOnlyList<Trends.TrendAlert> QualityAlerts { get; init; } = Array.Empty<Trends.TrendAlert>();
+
     public string? CycleId { get; init; }
 
     /// <summary>按端口键取值（宿主做通用绑定时用）。</summary>
@@ -62,6 +65,7 @@ public sealed class LabelNodeOutputs
             NodePorts.Readings => Readings,
             NodePorts.Report => Report,
             NodePorts.ConfigDigest => ConfigDigest,
+            NodePorts.QualityAlerts => QualityAlerts,
             _ => throw new ArgumentException($"未知输出端口 {portKey}", nameof(portKey)),
         };
     }
@@ -99,6 +103,7 @@ public sealed class LabelNodeOutputs
             Readings = readings,
             Report = report,
             ConfigDigest = configDigest,
+            QualityAlerts = report.TrendAlerts,
             CycleId = cycleId,
         };
     }

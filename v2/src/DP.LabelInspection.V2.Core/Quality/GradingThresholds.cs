@@ -25,6 +25,9 @@ public sealed class GradingProfile
     /// </summary>
     public double MinModulePixels { get; set; } = 5;
 
+    /// <summary>一维码宽高比相对标准值的偏差（横向压缩/拉伸，自研）。</summary>
+    public GradeThresholds BarcodeWidthDeviation { get; set; } = new(0.03, 0.05, 0.08, 0.12, false);
+
     // ---- ISO 15415 二维码 ----
     public GradeThresholds MatrixModulation { get; set; } = new(0.50, 0.40, 0.30, 0.20, true);
     public GradeThresholds AxialNonUniformity { get; set; } = new(0.06, 0.08, 0.10, 0.12, false);
@@ -36,6 +39,9 @@ public sealed class GradingProfile
     public GradeThresholds TextVoidRatio { get; set; } = new(0.01, 0.03, 0.06, 0.10, false);
     public GradeThresholds TextSpotRatio { get; set; } = new(0.004, 0.01, 0.02, 0.04, false);
     public GradeThresholds TextConfidence { get; set; } = new(0.95, 0.90, 0.80, 0.60, true);
+
+    /// <summary>单字笔画宽度相对本行中位数的偏差（逐字等级用）。</summary>
+    public GradeThresholds TextCharStroke { get; set; } = new(0.20, 0.30, 0.40, 0.55, false);
 
     /// <summary>单字与字库参考的差异面积比（缺墨+多墨 / 参考墨迹）。</summary>
     public GradeThresholds GlyphDifference { get; set; } = new(0.03, 0.06, 0.10, 0.15, false);

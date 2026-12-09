@@ -62,6 +62,9 @@ public sealed class InspectionReport
 
     public EVerdict Verdict { get; set; }
 
+    /// <summary>质量趋势预警（由 <see cref="Trends.QualityTrendMonitor"/> 填写；不影响判定）。</summary>
+    public List<Trends.TrendAlert> TrendAlerts { get; set; } = new();
+
     public double ElapsedMs { get; set; }
 
     /// <summary>产线简化输出：只有 Pass 才是 OK。</summary>

@@ -116,6 +116,12 @@ public class GlyphAndAnomalyTests : IDisposable
         ZoneResult z = await Run(img, TextRecipe(r, rev, "AB12345", recognize: false), store);
         Assert.Contains(z.Findings, f => f.Code == "glyph_defect");
         Assert.Equal(EVerdict.Fail, z.Verdict);
+
+        // 逐字结果指出是第 3 字，缺墨断开归为“断笔”。
+        CharacterResult c = Assert.Single(z.Characters, c => c.Grade < 2.5);
+        Assert.Equal("1", c.Char);
+        Assert.Equal(ECharDefect.Broken, c.Defect);
+        Assert.True(c.MissingInk > c.ExtraInk);
     }
 
     [Fact]
