@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # 临时加上本分支：先把 vendor 里的 ModernUI 包推到包源（TagEngine 等仓库要用），合并前去掉。
+    branches: [main, claude/project-thread-0fd2fb]
     tags: ["v*"]
   pull_request:
 
@@ -68,4 +69,24 @@ jobs:
         shell: pwsh
         run: |
           dotnet nuget push "artifacts/packages/*.nupkg" --source "$env:NUGET_FEED_URL" --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
+
+  seed-vendor-packages:
+    # vendor/packages 里的第三方内部包（ModernUI）同步推到包源，其他仓库从包源引用；已存在的版本自动跳过。
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NUGET_FEED_URL: ${{ vars.NUGET_FEED_URL || 'https://nuget.diphub.top/v3/index.json' }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Push vendor packages
+        shell: pwsh
+        run: |
+          if (-not $env:NUGET_API_KEY) { Write-Host '::warning::没有设置仓库 Secret NUGET_API_KEY，跳过。'; exit 0 }
+          dotnet nuget push "vendor/packages/*.nupkg" --source "$env:NUGET_FEED_URL" --api-key "$env:NUGET_API_KEY" --skip-duplicate
           if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
