@@ -68,8 +68,16 @@ jobs:
         if: env.NUGET_FEED_URL != '' && env.NUGET_API_KEY != ''
         shell: pwsh
         run: |
-          dotnet nuget push "artifacts/packages/*.nupkg" --source "$env:NUGET_FEED_URL" --api-key "$env:NUGET_API_KEY" --skip-duplicate
-          if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
+          # 包源整站要账号密码（连推包也要先读 v3/index.json），在临时配置里登记带凭据的源再推。
+          $dir = Join-Path $env:RUNNER_TEMP 'nuget-push'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content (Join-Path $dir 'NuGet.Config') '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>'
+          dotnet nuget add source "$env:NUGET_FEED_URL" --name dp-push --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile (Join-Path $dir 'NuGet.Config')
+          Push-Location $dir
+          dotnet nuget push (Join-Path $env:GITHUB_WORKSPACE 'artifacts/packages/*.nupkg') --source dp-push --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw 'Push failed.' }
 
   seed-vendor-packages:
     # vendor/packages 里的第三方内部包（ModernUI）同步推到包源，其他仓库从包源引用；已存在的版本自动跳过。
@@ -88,5 +96,13 @@ jobs:
         shell: pwsh
         run: |
           if (-not $env:NUGET_API_KEY) { Write-Host '::warning::没有设置仓库 Secret NUGET_API_KEY，跳过。'; exit 0 }
-          dotnet nuget push "vendor/packages/*.nupkg" --source "$env:NUGET_FEED_URL" --api-key "$env:NUGET_API_KEY" --skip-duplicate
-          if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
+          # 包源整站要账号密码（连推包也要先读 v3/index.json），在临时配置里登记带凭据的源再推。
+          $dir = Join-Path $env:RUNNER_TEMP 'nuget-push'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content (Join-Path $dir 'NuGet.Config') '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>'
+          dotnet nuget add source "$env:NUGET_FEED_URL" --name dp-push --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile (Join-Path $dir 'NuGet.Config')
+          Push-Location $dir
+          dotnet nuget push (Join-Path $env:GITHUB_WORKSPACE 'vendor/packages/*.nupkg') --source dp-push --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw 'Push failed.' }
