@@ -31,7 +31,7 @@ jobs:
           dotnet restore DP.LabelInspection.sln --force-evaluate
           if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
           git config core.autocrlf false
-          $patch = git diff -- '*packages.lock.json'
+          $patch = git diff --ignore-cr-at-eol -- '*packages.lock.json'
           if ($patch) {
             $bytes = [System.Text.Encoding]::UTF8.GetBytes(($patch -join "`n") + "`n")
             $ms = New-Object System.IO.MemoryStream
@@ -40,7 +40,7 @@ jobs:
             Write-Host "LOCKPATCH-BEGIN"
             [Convert]::ToBase64String($ms.ToArray()) -split '(.{1,4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "LOCKPATCH:$_" }
             Write-Host "LOCKPATCH-END"
-            git diff --stat -- '*packages.lock.json'
+            git diff --ignore-cr-at-eol --stat -- '*packages.lock.json'
             throw 'packages.lock.json 需要更新：本机 dotnet restore --force-evaluate 后提交，或应用上面日志里的补丁。'
           }
       - name: Build and test
