@@ -690,6 +690,13 @@ public sealed class LinearBarcodeGrader
         }
 
         m.Growth = ((nb > 0 ? growthBar / nb : 0) - (ns > 0 ? growthSpace / ns : 0)) / 2;
+
+        // 增益较大时按“取整到模块”的算法会错位（条只剩 0.3X 也被算成 1X）：改用与增益无关的估计——
+        // 模块宽取自相邻条+空之和（墨迹扩散不改变它），增益 =（窄条宽 − 窄空宽）/ 2，窄元素取第 10 百分位。
+        if (PairGrowth(elements.Select(e => e.bar).ToArray(), widths) is double pair && Math.Abs(pair) > Math.Abs(m.Growth) && Math.Abs(pair) > 0.25)
+        {
+            m.Growth = pair;
+        }
         if (integerModules)
         {
             // 可译码度用“相似边距离”（相邻条+空之和）判定：它与墨迹扩散无关，ISO 15416 的参考译码也基于此。
@@ -734,6 +741,53 @@ public sealed class LinearBarcodeGrader
     }
 
     /// <summary>估计模块宽 X：在最窄元素附近搜索，使所有元素宽度最接近整数倍。</summary>
+    /// <summary>与印刷增益无关的条宽增益估计（单位 X，正值 = 条变宽）。元素太少时为 null。</summary>
+    internal static double? PairGrowth(bool[] isBar, double[] widths)
+    {
+        if (widths.Length < 10)
+        {
+            return null;
+        }
+
+        var pairs = new double[widths.Length - 1];
+        for (int k = 0; k + 1 < widths.Length; k++)
+        {
+            pairs[k] = widths[k] + widths[k + 1];
+        }
+
+        double[] sortedPairs = pairs.OrderBy(v => v).ToArray();
+        double p10 = sortedPairs[sortedPairs.Length / 10] / 2;
+        double x = p10;
+        double bestErr = double.MaxValue;
+        for (double c = p10 * 0.7; c <= p10 * 1.3; c += p10 * 0.01)
+        {
+            double err = 0;
+            foreach (double e in pairs)
+            {
+                double mm = e / c;
+                double r = Math.Max(2, Math.Round(mm));
+                err += (mm - r) * (mm - r);
+            }
+
+            if (err < bestErr)
+            {
+                bestErr = err;
+                x = c;
+            }
+        }
+
+        double[] bars = widths.Where((w, i) => isBar[i]).OrderBy(v => v).ToArray();
+        double[] spaces = widths.Where((w, i) => !isBar[i]).OrderBy(v => v).ToArray();
+        if (bars.Length < 4 || spaces.Length < 4 || x <= 0)
+        {
+            return null;
+        }
+
+        double nb = bars[bars.Length / 10];
+        double ns = spaces[spaces.Length / 10];
+        return Math.Round((nb - ns) / 2 / x, 3);
+    }
+
     internal static double EstimateModule(double[] widths)
     {
         double[] sorted = widths.OrderBy(w => w).ToArray();

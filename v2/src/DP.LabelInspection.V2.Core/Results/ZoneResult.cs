@@ -8,6 +8,9 @@ namespace DP.LabelInspection.V2.Results;
 /// <summary>单个区域的结果。一个区域失败不影响其他区域继续检测。</summary>
 public sealed class ZoneResult
 {
+    /// <summary>读不出时由测量得出的印刷方面原因（条普遍变宽/变窄、被压缩、条空被填没），内部用。</summary>
+    internal string? UnreadablePrintCause { get; set; }
+
     public string ZoneId { get; set; } = "";
 
     public string Name { get; set; } = "";
@@ -155,7 +158,11 @@ public sealed class ZoneResult
         {
             double? print = Quality.PrintOnlyGrade;
             quality = QualityVerdict >= EVerdict.Fail ? $"印刷质量 {Quality.Letter} 不达标" : QualityVerdict == EVerdict.Review ? $"印刷质量 {Quality.Letter} 需复核" : $"印刷质量 {Quality.Letter}";
-            if (ReadStatus == EReadStatus.Unreadable && Quality.LimitingMetric == "decode" && print.HasValue && print.Value >= 2.5)
+            if (ReadStatus == EReadStatus.Unreadable && UnreadablePrintCause != null)
+            {
+                quality = $"印刷质量 F：{UnreadablePrintCause}";
+            }
+            else if (ReadStatus == EReadStatus.Unreadable && Quality.LimitingMetric == "decode" && print.HasValue && print.Value >= 2.5)
             {
                 // 综合等级 F 只因读不出：印刷测量项本身不差，多半是成像、码内局部缺损或读码设置。
                 quality = $"印刷测量项 {GradeScale.ToLetter(print.Value)}（综合 F 因读不出）";

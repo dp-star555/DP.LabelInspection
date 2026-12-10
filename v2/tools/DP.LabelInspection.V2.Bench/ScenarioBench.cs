@@ -59,7 +59,8 @@ internal static class ScenarioBench
         sb.AppendLine();
         sb.AppendLine("| 工况 | 读出 | 余量 反差/模糊/噪声 | 余量 ≤1 | 读出·质量 NG | 读不出·印刷测量 ≥C | 成像问题 | 区域判 NG |");
         sb.AppendLine("|---|---|---|---|---|---|---|---|");
-        foreach (var cond in conditions)
+        string? only = Environment.GetEnvironmentVariable("BENCH_COND");
+        foreach (var cond in conditions.Where(c => only == null || c.Name.Contains(only)))
         {
             int read = 0, lowMargin = 0, readQualityNg = 0, unreadPrintOk = 0, imaging = 0, ng = 0;
             var margins = new List<int>();

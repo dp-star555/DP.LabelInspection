@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -128,6 +129,60 @@ public class RecognitionMarginTests
         var zone = new Zone { Id = "b", Name = "条码", Kind = EZoneKind.Barcode1D, Rect = r.Inflate(20, 8).ClampTo(img.Width, img.Height) };
         (_, ZoneResult z) = await Run(img, zone, TestEngines.Create(), margin: false);
         Assert.Equal("AB12345678", z.Recognition?.Text);
+
+        // 照明不均是成像问题：按拉平后的图评级，印刷本身没问题就不判质量 NG，另报成像复核。
+        Assert.True(z.Quality!.Grade >= 2.5, $"{z.Quality.Letter} {z.Quality.LimitingMetric}");
+        Assert.NotEqual(EVerdict.Fail, z.QualityVerdict);
+        Finding f = Assert.Single(z.Findings, f => f.Code == "image_uneven_light");
+        Assert.Equal(EFindingAspect.Imaging, f.Aspect);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task Barcode_unreadable_because_bars_thinned_or_spread_is_blamed_on_print(int grow)
+    {
+        GrayImage img = LabelFactory.Blank(420, 160);
+        ImageRect r = LabelFactory.DrawCode128(img, "AB12345678", 40, 35, module: 3);
+        // 每条两边各收缩/扩张 1px：模块 3px 时窄条只剩 1px 或窄空只剩 1px。
+        for (int pass = 0; pass < 1; pass++)
+        {
+            GrayImage src = img.Clone();
+            for (int y = r.Y; y < r.Bottom; y++)
+            {
+                for (int x = r.X - 2; x < r.Right + 2; x++)
+                {
+                    byte a = src[x - 1, y], b = src[x, y], c = src[x + 1, y];
+                    img[x, y] = grow < 0 ? Math.Max(a, Math.Max(b, c)) : Math.Min(a, Math.Min(b, c));
+                }
+            }
+        }
+
+        var zone = new Zone { Id = "b", Name = "条码", Kind = EZoneKind.Barcode1D, Rect = r.Inflate(20, 8).ClampTo(img.Width, img.Height) };
+        (_, ZoneResult z) = await Run(img, zone, TestEngines.Create(), margin: false);
+        _out.WriteLine(z.Summary);
+        if (z.ReadStatus == EReadStatus.Unreadable)
+        {
+            Finding f = Assert.Single(z.Findings, f => f.Code == "quality_below_min");
+            Assert.Equal(EFindingAspect.PrintQuality, f.Aspect);
+            Assert.Contains(grow < 0 ? "变窄" : "变宽", f.Message);
+            Assert.DoesNotContain("多半不是", f.Message);
+        }
+
+        QualityMetric growth = Assert.Single(z.Quality!.Metrics, m => m.Key == "print_growth");
+        Assert.True(grow < 0 ? growth.Value < -0.25 : growth.Value > 0.25, $"growth {growth.Value}");
+    }
+
+    [Fact]
+    public async Task Evenly_lit_code_is_not_reported_as_uneven_light()
+    {
+        GrayImage img = LabelFactory.Blank(420, 160);
+        ImageRect r = LabelFactory.DrawCode128(img, "AB12345678", 40, 35, module: 3);
+        // 码旁边有一大块深色（标签外背景/色块），不是照明不均。
+        LabelFactory.FillRect(img, new ImageRect(0, 0, 30, 160), 40);
+        var zone = new Zone { Id = "b", Name = "条码", Kind = EZoneKind.Barcode1D, Rect = r.Inflate(20, 8).ClampTo(img.Width, img.Height) };
+        (_, ZoneResult z) = await Run(img, zone, TestEngines.Create(), margin: false);
+        Assert.DoesNotContain(z.Findings, f => f.Code == "image_uneven_light");
     }
 
     private static (GrayImage Img, ImageRect Text, InMemoryLibraries Libs) TextWithLibrary(string text)
