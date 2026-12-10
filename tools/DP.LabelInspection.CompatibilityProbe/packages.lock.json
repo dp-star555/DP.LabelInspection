@@ -19,51 +19,51 @@
       },
       "DP.Vision": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "rk26tAa+OUhB6vYnMa5hhgUWsr9gcbmpoNHctXgxlj1KxQV9PSej+0LmkqWIr2IzF/dxXp32mdUhDyrr+3fw7w=="
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
       },
       "DP.Vision.Algorithms": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "tPOd9wwPvrDVda6bLOGi10bM4ah9nK3zMUXwv884Q2uTKCYw71kHzT41VYM+J+RbJHo7ibzklepInX1F6L6agA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
         "dependencies": {
-          "DP.Vision": "0.2.0-local.1"
+          "DP.Vision": "0.2.0-preview.94"
         }
       },
       "DP.Vision.Algorithms.Managed": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "swDW7HNp0Gkl3yBUh670fgCaxggFMa1RGY+hx+SsKp028H2lZf+vwGNm8QeWSVxKBNbp8Mpm5Utpdzj/QVVOaA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "K2hE1gnaTNMTZ6cHyNs08WHmaOEFI/PgPyn66+ogeLGFxJBuFA0K6/lxYYElHiJmuV9A61Pn0ZTEyxDD6/Dvxg==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1",
+          "DP.Vision.Algorithms": "0.2.0-preview.94",
           "System.Numerics.Vectors": "4.5.0"
         }
       },
       "DP.Vision.OpenCv": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "B27cCPR5+FyeEmUM4GCnTKX6J8dI4IaQzCO7TGFUD+oWgEt0+M2LZsn8BrTDKYWMOxTPhJaztPEFdgy0MvD/HA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "wmmy5bI744FsYTApI/8cdSkqOGviconYRMPrbX8ZdJOdx5Q4U4+8I3zmZjcPKVmRA3ynt6ILyqbIrkEHZ3bGiw==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1",
+          "DP.Vision.Algorithms": "0.2.0-preview.94",
           "OpenCvSharp4": "4.10.0.20240616",
           "OpenCvSharp4.runtime.win": "4.10.0.20240616"
         }
       },
       "DP.Vision.PPOcr.Onnx": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "XPviT8B0mT0zOdoAQw9HNkJu8z0EIVWHPJC7g+tXNaookF1Ftz3qHFETvVf2GaEGOwvc14od9fspgRqkN+xDYg==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "hsWh4GYCvfM8txc2Hajh+gJOaW2QleVKOk0FqA/njxbTlM0+8jrvLpmmMXj5GAb1E/qrL+0bG6ubrrAM9IeDDQ==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1",
+          "DP.Vision.Algorithms": "0.2.0-preview.94",
           "Microsoft.ML.OnnxRuntime": "1.28.0"
         }
       },
       "DP.Vision.Tools": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "za+63W5qN28VfdRtmWdIKPBzcbo2dH67oaEf9062+597iooinWCQ5zTeI3dRar+mOoNNb+aBPozebteD3vCTFQ==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "RofRgKV6+4WVyKwh6kjYstGui7EjqJ55nbb3sp4ncWrLFF6F7klQe9kbJYukyVGU98Th4sc6+h1SwMFqz+6/7Q==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1"
+          "DP.Vision.Algorithms": "0.2.0-preview.94"
         }
       },
       "Microsoft.ML.OnnxRuntime.Managed": {
@@ -127,43 +127,59 @@
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.core": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.runtime": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Core": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Storage": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms.Managed": "[0.2.0-local.1, )",
-          "DP.Vision.OpenCv": "[0.2.0-local.1, )",
-          "DP.Vision.PPOcr.Onnx": "[0.2.0-local.1, )",
-          "DP.Vision.Tools": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Core": "[0.2.0-dev, )",
+          "DP.LabelInspection.Storage": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms.Managed": "[0.2.0-preview.94, )",
+          "DP.Vision.OpenCv": "[0.2.0-preview.94, )",
+          "DP.Vision.PPOcr.Onnx": "[0.2.0-preview.94, )",
+          "DP.Vision.Tools": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.storage": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Core": "[0.2.0-preview.1, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.LabelInspection.Core": "[0.2.0-dev, )",
           "Newtonsoft.Json": "[13.0.3, )"
         }
+      }
+    },
+    ".NETFramework,Version=v4.8/win-x64": {
+      "Microsoft.ML.OnnxRuntime": {
+        "type": "Direct",
+        "requested": "[1.28.0, )",
+        "resolved": "1.28.0",
+        "contentHash": "xpguSCrXBe5E1l1088S7UqnI36EHaTL6CJMHEhwfGBoSwyPH5Q/IkbkBBk/GwXWzsVyEXpQm42ZimSAQs0/zKA==",
+        "dependencies": {
+          "Microsoft.ML.OnnxRuntime.Managed": "1.28.0"
+        }
+      },
+      "OpenCvSharp4.runtime.win": {
+        "type": "Transitive",
+        "resolved": "4.10.0.20240616",
+        "contentHash": "dpQNIR6PpeB/oZM0e0fZpt9lOS3Htjm6ZjtOgLyxN7QwjRekbNevrmO8VbgezUoetk68CRwxYZGaymCm2vt8Sg=="
       }
     },
     "net8.0-windows7.0": {
@@ -178,50 +194,50 @@
       },
       "DP.Vision": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "rk26tAa+OUhB6vYnMa5hhgUWsr9gcbmpoNHctXgxlj1KxQV9PSej+0LmkqWIr2IzF/dxXp32mdUhDyrr+3fw7w=="
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
       },
       "DP.Vision.Algorithms": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "tPOd9wwPvrDVda6bLOGi10bM4ah9nK3zMUXwv884Q2uTKCYw71kHzT41VYM+J+RbJHo7ibzklepInX1F6L6agA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
         "dependencies": {
-          "DP.Vision": "0.2.0-local.1"
+          "DP.Vision": "0.2.0-preview.94"
         }
       },
       "DP.Vision.Algorithms.Managed": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "swDW7HNp0Gkl3yBUh670fgCaxggFMa1RGY+hx+SsKp028H2lZf+vwGNm8QeWSVxKBNbp8Mpm5Utpdzj/QVVOaA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "K2hE1gnaTNMTZ6cHyNs08WHmaOEFI/PgPyn66+ogeLGFxJBuFA0K6/lxYYElHiJmuV9A61Pn0ZTEyxDD6/Dvxg==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1"
+          "DP.Vision.Algorithms": "0.2.0-preview.94"
         }
       },
       "DP.Vision.OpenCv": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "B27cCPR5+FyeEmUM4GCnTKX6J8dI4IaQzCO7TGFUD+oWgEt0+M2LZsn8BrTDKYWMOxTPhJaztPEFdgy0MvD/HA==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "wmmy5bI744FsYTApI/8cdSkqOGviconYRMPrbX8ZdJOdx5Q4U4+8I3zmZjcPKVmRA3ynt6ILyqbIrkEHZ3bGiw==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1",
+          "DP.Vision.Algorithms": "0.2.0-preview.94",
           "OpenCvSharp4": "4.10.0.20240616",
           "OpenCvSharp4.runtime.win": "4.10.0.20240616"
         }
       },
       "DP.Vision.PPOcr.Onnx": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "XPviT8B0mT0zOdoAQw9HNkJu8z0EIVWHPJC7g+tXNaookF1Ftz3qHFETvVf2GaEGOwvc14od9fspgRqkN+xDYg==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "hsWh4GYCvfM8txc2Hajh+gJOaW2QleVKOk0FqA/njxbTlM0+8jrvLpmmMXj5GAb1E/qrL+0bG6ubrrAM9IeDDQ==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1",
+          "DP.Vision.Algorithms": "0.2.0-preview.94",
           "Microsoft.ML.OnnxRuntime": "1.28.0"
         }
       },
       "DP.Vision.Tools": {
         "type": "Transitive",
-        "resolved": "0.2.0-local.1",
-        "contentHash": "za+63W5qN28VfdRtmWdIKPBzcbo2dH67oaEf9062+597iooinWCQ5zTeI3dRar+mOoNNb+aBPozebteD3vCTFQ==",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "RofRgKV6+4WVyKwh6kjYstGui7EjqJ55nbb3sp4ncWrLFF6F7klQe9kbJYukyVGU98Th4sc6+h1SwMFqz+6/7Q==",
         "dependencies": {
-          "DP.Vision.Algorithms": "0.2.0-local.1"
+          "DP.Vision.Algorithms": "0.2.0-preview.94"
         }
       },
       "Microsoft.ML.OnnxRuntime.Managed": {
@@ -270,43 +286,59 @@
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.core": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.runtime": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Core": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Storage": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms.Managed": "[0.2.0-local.1, )",
-          "DP.Vision.OpenCv": "[0.2.0-local.1, )",
-          "DP.Vision.PPOcr.Onnx": "[0.2.0-local.1, )",
-          "DP.Vision.Tools": "[0.2.0-local.1, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Core": "[0.2.0-dev, )",
+          "DP.LabelInspection.Storage": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms.Managed": "[0.2.0-preview.94, )",
+          "DP.Vision.OpenCv": "[0.2.0-preview.94, )",
+          "DP.Vision.PPOcr.Onnx": "[0.2.0-preview.94, )",
+          "DP.Vision.Tools": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.storage": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Core": "[0.2.0-preview.1, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.LabelInspection.Core": "[0.2.0-dev, )",
           "Newtonsoft.Json": "[13.0.3, )"
         }
+      }
+    },
+    "net8.0-windows7.0/win-x64": {
+      "Microsoft.ML.OnnxRuntime": {
+        "type": "Direct",
+        "requested": "[1.28.0, )",
+        "resolved": "1.28.0",
+        "contentHash": "xpguSCrXBe5E1l1088S7UqnI36EHaTL6CJMHEhwfGBoSwyPH5Q/IkbkBBk/GwXWzsVyEXpQm42ZimSAQs0/zKA==",
+        "dependencies": {
+          "Microsoft.ML.OnnxRuntime.Managed": "1.28.0"
+        }
+      },
+      "OpenCvSharp4.runtime.win": {
+        "type": "Transitive",
+        "resolved": "4.10.0.20240616",
+        "contentHash": "dpQNIR6PpeB/oZM0e0fZpt9lOS3Htjm6ZjtOgLyxN7QwjRekbNevrmO8VbgezUoetk68CRwxYZGaymCm2vt8Sg=="
       }
     }
   }

@@ -17,6 +17,19 @@
         "resolved": "13.0.3",
         "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
       },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
+      },
+      "DP.Vision.Algorithms": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
       "Microsoft.NETCore.Platforms": {
         "type": "Transitive",
         "resolved": "1.1.0",
@@ -26,13 +39,13 @@
         "type": "Project",
         "dependencies": {
           "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
-          "DP.Vision.Algorithms": "[0.2.0-dev, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.2.0-dev, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.core": {
@@ -40,16 +53,7 @@
         "dependencies": {
           "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
           "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
-          "DP.Vision.Algorithms": "[0.2.0-dev, )"
-        }
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.2.0-dev, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       }
     }

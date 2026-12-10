@@ -2,6 +2,15 @@
   "version": 1,
   "dependencies": {
     ".NETStandard,Version=v2.0": {
+      "DP.Vision.Algorithms": {
+        "type": "Direct",
+        "requested": "[0.2.0-preview.94, )",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
       "NETStandard.Library": {
         "type": "Direct",
         "requested": "[2.0.3, )",
@@ -11,19 +20,15 @@
           "Microsoft.NETCore.Platforms": "1.1.0"
         }
       },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
+      },
       "Microsoft.NETCore.Platforms": {
         "type": "Transitive",
         "resolved": "1.1.0",
         "contentHash": "kz0PEW2lhqygehI/d6XsPCQzD7ff7gUJaVGPVETX611eadGsA3A877GdSlU0LRVMCTH/+P3o2iDTak+S08V2+A=="
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.2.0-dev, )"
-        }
       }
     }
   }
