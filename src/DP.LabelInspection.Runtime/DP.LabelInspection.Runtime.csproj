@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>检测运行时：托管检测任务、取图、异常检测与结果面。</Description>
+    <PackageTags>$(PackageTags);dprole-runtime</PackageTags>
         <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
     </PropertyGroup>
     <ItemGroup>

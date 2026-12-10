@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>标签检测主体包：检测配置、规则、读码/文字/几何结果等数据契约，与界面和视觉后端无关。</Description>
+    <PackageTags>$(PackageTags);dprole-core</PackageTags>
         <TargetFramework>netstandard2.0</TargetFramework>
     </PropertyGroup>
     <ItemGroup>

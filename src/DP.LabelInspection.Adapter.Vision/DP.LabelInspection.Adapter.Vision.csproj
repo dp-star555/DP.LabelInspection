@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>视觉适配：把标签检测的算法与显示需求接到 DP.Vision（读码、OCR、定位、缺陷）。</Description>
+    <PackageTags>$(PackageTags);dprole-runtime</PackageTags>
         <TargetFramework>netstandard2.0</TargetFramework>
     </PropertyGroup>
     <ItemGroup>

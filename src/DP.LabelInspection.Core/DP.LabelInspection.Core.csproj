@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>标签检测主体包：检测流程编排、规则判定与标签库管理。</Description>
+    <PackageTags>$(PackageTags);dprole-core</PackageTags>
         <TargetFramework>netstandard2.0</TargetFramework>
     </PropertyGroup>
     <ItemGroup>

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>检测结果与配置的本地存储。</Description>
+    <PackageTags>$(PackageTags);dprole-runtime</PackageTags>
         <TargetFramework>netstandard2.0</TargetFramework>
     </PropertyGroup>
     <ItemGroup>

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+    <Description>标签检测 WPF 工作台。</Description>
+    <PackageTags>$(PackageTags);dprole-ui</PackageTags>
         <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
         <UseWPF>true</UseWPF>
     </PropertyGroup>
