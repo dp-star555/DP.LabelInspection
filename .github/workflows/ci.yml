@@ -31,8 +31,14 @@ jobs:
           dotnet restore DP.LabelInspection.sln --force-evaluate
           if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
           git config core.autocrlf false
-          $patch = git diff --ignore-cr-at-eol -- '*packages.lock.json'
-          if ($patch) {
+          # 只看内容，不看换行符（Windows 上 restore 写出的换行和仓库里的可能不同）。
+          $stale = git diff --name-only -- '*packages.lock.json' | Where-Object {
+            $committed = (git show "HEAD:$_") -join "`n"
+            $current = ((Get-Content -Raw $_) -replace "`r", '').TrimEnd("`n")
+            $committed.TrimEnd("`n") -ne $current
+          }
+          $patch = if ($stale) { git diff --ignore-cr-at-eol -- $stale }
+          if ($stale) {
             $bytes = [System.Text.Encoding]::UTF8.GetBytes(($patch -join "`n") + "`n")
             $ms = New-Object System.IO.MemoryStream
             $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress)
@@ -40,7 +46,7 @@ jobs:
             Write-Host "LOCKPATCH-BEGIN"
             [Convert]::ToBase64String($ms.ToArray()) -split '(.{1,4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "LOCKPATCH:$_" }
             Write-Host "LOCKPATCH-END"
-            git diff --ignore-cr-at-eol --stat -- '*packages.lock.json'
+            git diff --ignore-cr-at-eol --stat -- $stale
             throw 'packages.lock.json 需要更新：本机 dotnet restore --force-evaluate 后提交，或应用上面日志里的补丁。'
           }
       - name: Build and test
