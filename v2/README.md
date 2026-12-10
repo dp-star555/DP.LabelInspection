@@ -1,6 +1,6 @@
 # DP.LabelInspection V2（WPF 重构版）
 
-独立于 V1 的一套标签检测实现：划区/自动分区、识别 + 打印质量评分、下发数据自动绑定校验。设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+独立于 V1 的一套标签检测实现：划区/自动分区、识别 + 打印质量评分、下发数据自动绑定校验。设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，全部质量检测手段见 [docs/quality-methods.md](docs/quality-methods.md)。
 
 ## 运行
 
@@ -18,6 +18,8 @@ dotnet test tests/DP.LabelInspection.V2.Tests
 
 # 发布成一个文件夹，拷到其它电脑直接运行（需要目标机装 .NET 8 桌面运行时；加 --self-contained true 则不需要）
 dotnet publish src/DP.LabelInspection.V2.Studio -c Release -r win-x64 --self-contained false -o publish/Studio
+# 从 Linux 交叉打包时加 -p:EnableWindowsTargeting=true
+dotnet publish src/DP.LabelInspection.V2.Studio -c Release -r win-x64 --self-contained true -o publish/Studio-selfcontained
 ```
 
 飞桨模型放到程序目录的 `models/`（`rec.onnx`、`dict.txt`，可选 `det.onnx`），或设置环境变量 `DP_LABEL_REC_MODEL` / `DP_LABEL_REC_DICT` / `DP_LABEL_DET_MODEL`，也可以在“设置”页手动加载。没有模型时，读码与质量评分照常可用，字符区域会明确报“引擎不可用”。
