@@ -2,11 +2,56 @@
   "version": 1,
   "dependencies": {
     ".NETFramework,Version=v4.8": {
+      "DP.Vision.Winform": {
+        "type": "Direct",
+        "requested": "[0.2.0-preview.94, )",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "F3d1mApUcmOIAz42lQBAFeRXI4DnD47hDIvKkuzJYxpAH8tItT+uRNgOg3qIACh/p96L+OCvx109KNDTy+bzYA==",
+        "dependencies": {
+          "DP.Vision.UI": "0.2.0-preview.94"
+        }
+      },
       "Microsoft.NETFramework.ReferenceAssemblies.net48": {
         "type": "Direct",
         "requested": "[1.0.3, )",
         "resolved": "1.0.3",
         "contentHash": "zMk4D+9zyiEWByyQ7oPImPN/Jhpj166Ky0Nlla4eXlNL8hI/BtSJsgR8Inldd4NNpIAH3oh8yym0W2DrhXdSLQ=="
+      },
+      "ModernUI.WinForms": {
+        "type": "Direct",
+        "requested": "[1.1.1-foundation.29, )",
+        "resolved": "1.1.1-foundation.29",
+        "contentHash": "+CAqTAV44HB+54ZaNiSCQHrIpdwy7Loc5xkqf/GIPH0q5viTWCCLP3Rr7977QKqY2szwqKWXPorfrfVIY/FSGQ==",
+        "dependencies": {
+          "ModernUI.Localization": "1.1.0",
+          "System.Threading.Tasks.Extensions": "4.5.4"
+        }
+      },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
+      },
+      "DP.Vision.Algorithms": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
+      "DP.Vision.UI": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "f0reY1Jiqwg+Ip6ZizndO7F912OYgOJRkRUyV684wikI9Xu6tPCvxJGK6vEDfM5XH9qg2H5JNi77V6FrXgquDg==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
+      "ModernUI.Localization": {
+        "type": "Transitive",
+        "resolved": "1.1.0",
+        "contentHash": "bJuYY3zl3LSGqZkhDWaKUY9hVAIqj7o12iK7z6b9qNIFjBx5SWt9PimxcG9bJ4NmxPyVNoAdzU9mxTS1EyIJ7w=="
       },
       "System.Runtime.CompilerServices.Unsafe": {
         "type": "Transitive",
@@ -24,106 +69,89 @@
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.core": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.ui": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.winform": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision.UI": "[0.1.0-preview.2, )"
-        }
-      },
-      "modernui.localization": {
-        "type": "Project"
-      },
-      "modernui.winforms": {
-        "type": "Project",
-        "dependencies": {
-          "ModernUI.Localization": "[1.1.0, )",
-          "System.Threading.Tasks.Extensions": "[4.5.4, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       }
     },
     "net8.0-windows7.0": {
+      "DP.Vision.Winform": {
+        "type": "Direct",
+        "requested": "[0.2.0-preview.94, )",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "F3d1mApUcmOIAz42lQBAFeRXI4DnD47hDIvKkuzJYxpAH8tItT+uRNgOg3qIACh/p96L+OCvx109KNDTy+bzYA==",
+        "dependencies": {
+          "DP.Vision.UI": "0.2.0-preview.94"
+        }
+      },
+      "ModernUI.WinForms": {
+        "type": "Direct",
+        "requested": "[1.1.1-foundation.29, )",
+        "resolved": "1.1.1-foundation.29",
+        "contentHash": "+CAqTAV44HB+54ZaNiSCQHrIpdwy7Loc5xkqf/GIPH0q5viTWCCLP3Rr7977QKqY2szwqKWXPorfrfVIY/FSGQ==",
+        "dependencies": {
+          "ModernUI.Localization": "1.1.0"
+        }
+      },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "9/jPwjMHkaiTeUjtvoWNCxgOTU6nR41Im/SekC5d9S1tqp35sxWmU7yzVowps2E/EuSLMCEHhOlqoBWeUV++yQ=="
+      },
+      "DP.Vision.Algorithms": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "ANaTH4Fz3j4gVZPvquhbGE2NqAj+Jxy3fmkNQ13lnRUWuXxITYpOImY3Kju5+mvvUgcFb7gkK7QjjTK2J+xc5A==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
+      "DP.Vision.UI": {
+        "type": "Transitive",
+        "resolved": "0.2.0-preview.94",
+        "contentHash": "f0reY1Jiqwg+Ip6ZizndO7F912OYgOJRkRUyV684wikI9Xu6tPCvxJGK6vEDfM5XH9qg2H5JNi77V6FrXgquDg==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-preview.94"
+        }
+      },
+      "ModernUI.Localization": {
+        "type": "Transitive",
+        "resolved": "1.1.0",
+        "contentHash": "bJuYY3zl3LSGqZkhDWaKUY9hVAIqj7o12iK7z6b9qNIFjBx5SWt9PimxcG9bJ4NmxPyVNoAdzU9mxTS1EyIJ7w=="
+      },
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       },
       "dp.labelinspection.core": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.ui": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.winform": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision.UI": "[0.1.0-preview.2, )"
-        }
-      },
-      "modernui.localization": {
-        "type": "Project"
-      },
-      "modernui.winforms": {
-        "type": "Project",
-        "dependencies": {
-          "ModernUI.Localization": "[1.1.0, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-preview.94, )"
         }
       }
     }

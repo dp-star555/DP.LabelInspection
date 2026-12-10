@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+env:
+  # DP.Vision 的包在自建私有包源上（DP.Vision/docs/PACKAGES.md），还原前先登记账号密码。
+  FEED_READ_USER: ${{ secrets.FEED_READ_USER }}
+  FEED_READ_PASSWORD: ${{ secrets.FEED_READ_PASSWORD }}
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Feed credentials
+        shell: pwsh
+        run: dotnet nuget update source dp --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile NuGet.Config
+      - name: Lock files up to date
+        # 依赖版本变了（例如升级 DPVisionVersion）而 packages.lock.json 没跟着更新时，
+        # 在日志里给出可直接 git apply 的补丁（base64 + gzip），然后失败。
+        shell: pwsh
+        run: |
+          dotnet restore DP.LabelInspection.sln --force-evaluate
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+          git config core.autocrlf false
+          # 只看内容，不看换行符（Windows 上 restore 写出的换行和仓库里的可能不同）。
+          $stale = git diff --name-only -- '*packages.lock.json' | Where-Object {
+            $committed = (git show "HEAD:$_") -join "`n"
+            $current = ((Get-Content -Raw $_) -replace "`r", '').TrimEnd("`n")
+            $committed.TrimEnd("`n") -ne $current
+          }
+          $patch = if ($stale) { git diff --ignore-cr-at-eol -- $stale }
+          if ($stale) {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes(($patch -join "`n") + "`n")
+            $ms = New-Object System.IO.MemoryStream
+            $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress)
+            $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+            Write-Host "LOCKPATCH-BEGIN"
+            [Convert]::ToBase64String($ms.ToArray()) -split '(.{1,4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "LOCKPATCH:$_" }
+            Write-Host "LOCKPATCH-END"
+            git diff --ignore-cr-at-eol --stat -- $stale
+            throw 'packages.lock.json 需要更新：本机 dotnet restore --force-evaluate 后提交，或应用上面日志里的补丁。'
+          }
+      - name: Build and test
+        shell: pwsh
+        run: |
+          dotnet restore DP.LabelInspection.sln --locked-mode
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+          dotnet build DP.LabelInspection.sln -c Release --no-restore --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          foreach ($target in @('net48', 'net8.0-windows')) {
+            dotnet test tests/DP.LabelInspection.Tests/DP.LabelInspection.Tests.csproj -c Release -f $target --no-build --nologo -- RunConfiguration.TargetPlatform=x64
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed: $target" }
+          }
+
+  publish-packages:
+    # 测试通过才发包，供 DP.WorkFlow 按包引用。
+    needs: build-and-test
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      NUGET_FEED_URL: ${{ vars.NUGET_FEED_URL || 'https://nuget.diphub.top/v3/index.json' }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Feed credentials
+        shell: pwsh
+        run: dotnet nuget update source dp --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile NuGet.Config
+      - name: Pack
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $versionArgs = @("-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))") }
+          else { $versionArgs = @("-p:VersionSuffix=preview.$env:GITHUB_RUN_NUMBER") }
+          dotnet pack DP.LabelInspection.sln -c Release -o artifacts/packages @versionArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Pack failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/packages
+      - name: Push to feed
+        if: env.NUGET_FEED_URL != '' && env.NUGET_API_KEY != ''
+        shell: pwsh
+        run: |
+          # 包源整站要账号密码（连推包也要先读 v3/index.json），在临时配置里登记带凭据的源再推。
+          $dir = Join-Path $env:RUNNER_TEMP 'nuget-push'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content (Join-Path $dir 'NuGet.Config') '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>'
+          dotnet nuget add source "$env:NUGET_FEED_URL" --name dp-push --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile (Join-Path $dir 'NuGet.Config')
+          Push-Location $dir
+          dotnet nuget push (Join-Path $env:GITHUB_WORKSPACE 'artifacts/packages/*.nupkg') --source dp-push --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw 'Push failed.' }
+
+  seed-vendor-packages:
+    # vendor/packages 里的第三方内部包（ModernUI）同步推到包源，其他仓库从包源引用；已存在的版本自动跳过。
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NUGET_FEED_URL: ${{ vars.NUGET_FEED_URL || 'https://nuget.diphub.top/v3/index.json' }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Push vendor packages
+        shell: pwsh
+        run: |
+          if (-not $env:NUGET_API_KEY) { Write-Host '::warning::没有设置仓库 Secret NUGET_API_KEY，跳过。'; exit 0 }
+          # 包源整站要账号密码（连推包也要先读 v3/index.json），在临时配置里登记带凭据的源再推。
+          $dir = Join-Path $env:RUNNER_TEMP 'nuget-push'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content (Join-Path $dir 'NuGet.Config') '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>'
+          dotnet nuget add source "$env:NUGET_FEED_URL" --name dp-push --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile (Join-Path $dir 'NuGet.Config')
+          Push-Location $dir
+          dotnet nuget push (Join-Path $env:GITHUB_WORKSPACE 'vendor/packages/*.nupkg') --source dp-push --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw 'Push failed.' }

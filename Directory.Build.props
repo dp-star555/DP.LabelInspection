@@ -6,7 +6,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <Deterministic>true</Deterministic>
-    <Version>0.2.0-preview.1</Version>
+    <!-- 包版本：本地构建 0.2.0-dev；合并到 main 后 CI 发 0.2.0-preview.<运行号>；打 v* 标签发正式版。 -->
+    <VersionPrefix>0.2.0</VersionPrefix>
+    <VersionSuffix Condition="'$(VersionSuffix)' == ''">dev</VersionSuffix>
     <Product>DP.LabelInspection</Product>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -26,4 +28,30 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
+  <!-- NuGet 打包：只有 src/ 下的库发包（供 DP.WorkFlow 引用），测试、示例、工具不打包。 -->
+  <PropertyGroup>
+    <_DPRelativeProjectDir>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))</_DPRelativeProjectDir>
+    <IsPackable Condition="'$(IsPackable)' == '' and $(_DPRelativeProjectDir.StartsWith('src/'))">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <Authors>DP</Authors>
+    <Description>DP.LabelInspection 标签检测：$(MSBuildProjectName)</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/dp-star555/DP.LabelInspection</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+  <!-- DP.Vision 默认按 NuGet 包引用（包源见 NuGet.Config）；需要同时改两边源码时：
+       dotnet build -p:UseLocalDPVision=true，改按 ../DP.Vision 源码引用（可用 DPVisionSourceRoot 指定其它目录）。 -->
+  <PropertyGroup>
+    <DPVisionVersion>0.2.0-preview.94</DPVisionVersion>
+    <UseLocalDPVision Condition="'$(UseLocalDPVision)' == ''">false</UseLocalDPVision>
+    <DPVisionSourceRoot Condition="'$(DPVisionSourceRoot)' == ''">$(MSBuildThisFileDirectory)..\DP.Vision\</DPVisionSourceRoot>
+  </PropertyGroup>
 </Project>
