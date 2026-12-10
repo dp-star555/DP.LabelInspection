@@ -9,5 +9,7 @@
         <ProjectReference Include="../../src/DP.LabelInspection.Core/DP.LabelInspection.Core.csproj" />
         <ProjectReference Include="../../src/DP.LabelInspection.Storage/DP.LabelInspection.Storage.csproj" />
         <ProjectReference Include="..\..\src\DP.LabelInspection.Runtime\DP.LabelInspection.Runtime.csproj" />
+        <!-- 交互探针用 ZXing 生成测试条码图；DP.Vision 不再自带 ZXing（只保留条码接口），这里直接引用。 -->
+        <PackageReference Include="ZXing.Net" Version="0.16.11" />
     </ItemGroup>
 </Project>

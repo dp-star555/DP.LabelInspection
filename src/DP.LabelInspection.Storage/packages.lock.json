@@ -25,22 +25,22 @@
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-dev, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-dev, )"
         }
       },
       "dp.labelinspection.core": {
         "type": "Project",
         "dependencies": {
-          "DP.LabelInspection.Adapter.Vision": "[0.2.0-preview.1, )",
-          "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.LabelInspection.Adapter.Vision": "[0.2.0-dev, )",
+          "DP.LabelInspection.Contracts": "[0.2.0-dev, )",
+          "DP.Vision.Algorithms": "[0.2.0-dev, )"
         }
       },
       "dp.vision": {
@@ -49,7 +49,7 @@
       "dp.vision.algorithms": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
+          "DP.Vision": "[0.2.0-dev, )"
         }
       }
     }

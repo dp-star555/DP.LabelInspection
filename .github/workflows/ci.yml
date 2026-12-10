@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+env:
+  # DP.Vision 的包在自建私有包源上（DP.Vision/docs/PACKAGES.md），还原前先登记账号密码。
+  FEED_READ_USER: ${{ secrets.FEED_READ_USER }}
+  FEED_READ_PASSWORD: ${{ secrets.FEED_READ_PASSWORD }}
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Feed credentials
+        shell: pwsh
+        run: dotnet nuget update source dp --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile NuGet.Config
+      - name: Build and test
+        shell: pwsh
+        run: |
+          dotnet restore DP.LabelInspection.sln --locked-mode
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+          dotnet build DP.LabelInspection.sln -c Release --no-restore --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          foreach ($target in @('net48', 'net8.0-windows')) {
+            dotnet test tests/DP.LabelInspection.Tests/DP.LabelInspection.Tests.csproj -c Release -f $target --no-build --nologo -- RunConfiguration.TargetPlatform=x64
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed: $target" }
+          }
+
+  publish-packages:
+    # 测试通过才发包，供 DP.WorkFlow 按包引用。
+    needs: build-and-test
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      NUGET_FEED_URL: ${{ vars.NUGET_FEED_URL }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Feed credentials
+        shell: pwsh
+        run: dotnet nuget update source dp --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile NuGet.Config
+      - name: Pack
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $versionArgs = @("-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))") }
+          else { $versionArgs = @("-p:VersionSuffix=preview.$env:GITHUB_RUN_NUMBER") }
+          dotnet pack DP.LabelInspection.sln -c Release -o artifacts/packages @versionArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Pack failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/packages
+      - name: Push to feed
+        if: env.NUGET_FEED_URL != '' && env.NUGET_API_KEY != ''
+        shell: pwsh
+        run: |
+          dotnet nuget push "artifacts/packages/*.nupkg" --source "$env:NUGET_FEED_URL" --api-key "$env:NUGET_API_KEY" --skip-duplicate
+          if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }

@@ -1,5 +1,10 @@
 # DP.LabelInspection
 
+## 构建与依赖
+
+DP.Vision 按 NuGet 包引用（私有包源 `nuget.diphub.top`，第一次还原需要账号密码，见 DP.Vision 仓库 `docs/PACKAGES.md`），不需要再把 DP.Vision、DP.WorkFlow 克隆到同级目录。版本在 `Directory.Build.props` 的 `DPVisionVersion`。需要同时修改 DP.Vision 源码时：`dotnet build -p:UseLocalDPVision=true`（默认取 `../DP.Vision`，可用 `-p:DPVisionSourceRoot=...` 指定）。合并到 main 后 CI 把本仓库 `src/` 下的库发成包，供 DP.WorkFlow 引用。
+
+
 **0.2.0-preview.1 · Windows x64 · .NET Framework 4.8 / .NET 8 · C# SDK与桌面控件**
 
 已将基础检测、真实OCR、单字分割/字库比较、条码、配方与报告持久化整合为可运行工作台。没有调用Python解释器或HTTP服务；旁边的Python项目与生产原图保持不变。
@@ -70,7 +75,7 @@
 
 ## WinForms使用流程
 
-检测证据、单字库管理和多图制库使用 `ModernUI.WinForms` 的深色页签、列表/表格、输入框、按钮、分栏与滚动视图，编辑窗口在显示前完成主题设置，不依赖宿主的空闲事件补色。UI 工程引用同工作区 `DP.WorkFlow/src/Platform/Desktop/ModernUI.WinForms` 平台控件库；不引用工作流业务/运行时，Contracts/Core/Runtime 不增加 UI 依赖。
+检测证据、单字库管理和多图制库使用 `ModernUI.WinForms` 的深色页签、列表/表格、输入框、按钮、分栏与滚动视图，编辑窗口在显示前完成主题设置，不依赖宿主的空闲事件补色。UI 工程按 NuGet 包引用 `ModernUI.WinForms`（包在 `vendor/packages`，与 DP.WorkFlow 同一份）；不引用工作流业务/运行时，Contracts/Core/Runtime 不增加 UI 依赖。
 
 1. 设置 `DP_LABEL_SAMPLES` 后，可用“加载生产样例”选择宿主提供的测试集；公开仓库不附带生产图片、配方或报告。
 2. 自己的图片：载入待检图，按固定/单行文字/条码/空白/忽略框ROI。检测后鼠标放在缺陷处滚轮可围绕该点放大；中键或右键拖动平移；工具栏“1:1”显示原始像素，“适应窗口”或Home复位。左键仍用于证据选择/ROI，坐标始终是原图像素；缩放平移不改检测结果，换图恢复适应窗口。

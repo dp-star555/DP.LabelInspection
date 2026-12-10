@@ -7,7 +7,7 @@
         <ProjectReference Include="../DP.LabelInspection.Contracts/DP.LabelInspection.Contracts.csproj" />
         <ProjectReference Include="../DP.LabelInspection.Core/DP.LabelInspection.Core.csproj" />
         <ProjectReference Include="../DP.LabelInspection.Adapter.Vision/DP.LabelInspection.Adapter.Vision.csproj" />
-        <ProjectReference Include="../../../DP.Vision/src/DP.Vision.Winform/DP.Vision.Winform.csproj" />
-        <ProjectReference Include="../../../DP.WorkFlow/src/Platform/Desktop/ModernUI.WinForms/ModernUI.WinForms.csproj" />
+        <DPVisionReference Include="DP.Vision.Winform" />
+        <PackageReference Include="ModernUI.WinForms" Version="1.1.1-foundation.29" />
     </ItemGroup>
 </Project>

@@ -2,80 +2,98 @@
   "version": 1,
   "dependencies": {
     ".NETFramework,Version=v4.8": {
+      "DP.Vision.WPF": {
+        "type": "Direct",
+        "requested": "[0.2.0-local.1, )",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "YfjSuFb7yc0nhBoYsBs1fgnqrCgvXr/8ZptBnOk2GvQbTBnCC2rDjbEGJ9q/oHl3se+x0noIs0MiJI4JLFGImQ==",
+        "dependencies": {
+          "DP.Vision.UI": "0.2.0-local.1"
+        }
+      },
       "Microsoft.NETFramework.ReferenceAssemblies.net48": {
         "type": "Direct",
         "requested": "[1.0.3, )",
         "resolved": "1.0.3",
         "contentHash": "zMk4D+9zyiEWByyQ7oPImPN/Jhpj166Ky0Nlla4eXlNL8hI/BtSJsgR8Inldd4NNpIAH3oh8yym0W2DrhXdSLQ=="
       },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "rk26tAa+OUhB6vYnMa5hhgUWsr9gcbmpoNHctXgxlj1KxQV9PSej+0LmkqWIr2IzF/dxXp32mdUhDyrr+3fw7w=="
+      },
+      "DP.Vision.Algorithms": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "tPOd9wwPvrDVda6bLOGi10bM4ah9nK3zMUXwv884Q2uTKCYw71kHzT41VYM+J+RbJHo7ibzklepInX1F6L6agA==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-local.1"
+        }
+      },
+      "DP.Vision.UI": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "PKZSPb3SYCQXox4k2wRmevRu8xYMVCKj6lQ+Fe7nAGPELv2GtpSbxKGdED9jN0Y1s8wmJD2xyCGq1ejtrexCkA==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-local.1"
+        }
+      },
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
           "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.ui": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.wpf": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision.UI": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
         }
       }
     },
     "net8.0-windows7.0": {
+      "DP.Vision.WPF": {
+        "type": "Direct",
+        "requested": "[0.2.0-local.1, )",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "YfjSuFb7yc0nhBoYsBs1fgnqrCgvXr/8ZptBnOk2GvQbTBnCC2rDjbEGJ9q/oHl3se+x0noIs0MiJI4JLFGImQ==",
+        "dependencies": {
+          "DP.Vision.UI": "0.2.0-local.1"
+        }
+      },
+      "DP.Vision": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "rk26tAa+OUhB6vYnMa5hhgUWsr9gcbmpoNHctXgxlj1KxQV9PSej+0LmkqWIr2IzF/dxXp32mdUhDyrr+3fw7w=="
+      },
+      "DP.Vision.Algorithms": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "tPOd9wwPvrDVda6bLOGi10bM4ah9nK3zMUXwv884Q2uTKCYw71kHzT41VYM+J+RbJHo7ibzklepInX1F6L6agA==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-local.1"
+        }
+      },
+      "DP.Vision.UI": {
+        "type": "Transitive",
+        "resolved": "0.2.0-local.1",
+        "contentHash": "PKZSPb3SYCQXox4k2wRmevRu8xYMVCKj6lQ+Fe7nAGPELv2GtpSbxKGdED9jN0Y1s8wmJD2xyCGq1ejtrexCkA==",
+        "dependencies": {
+          "DP.Vision": "0.2.0-local.1"
+        }
+      },
       "dp.labelinspection.adapter.vision": {
         "type": "Project",
         "dependencies": {
           "DP.LabelInspection.Contracts": "[0.2.0-preview.1, )",
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
         }
       },
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision": {
-        "type": "Project"
-      },
-      "dp.vision.algorithms": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.ui": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
-        }
-      },
-      "dp.vision.wpf": {
-        "type": "Project",
-        "dependencies": {
-          "DP.Vision.UI": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-local.1, )"
         }
       }
     }

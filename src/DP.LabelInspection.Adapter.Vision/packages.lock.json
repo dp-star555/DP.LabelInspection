@@ -19,7 +19,7 @@
       "dp.labelinspection.contracts": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision.Algorithms": "[0.1.0-preview.2, )"
+          "DP.Vision.Algorithms": "[0.2.0-dev, )"
         }
       },
       "dp.vision": {
@@ -28,7 +28,7 @@
       "dp.vision.algorithms": {
         "type": "Project",
         "dependencies": {
-          "DP.Vision": "[0.1.0-preview.2, )"
+          "DP.Vision": "[0.2.0-dev, )"
         }
       }
     }

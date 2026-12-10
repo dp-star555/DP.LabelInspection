@@ -2,4 +2,16 @@
   <Target Name="RequireX64InspectionBuild" BeforeTargets="CoreCompile">
     <Error Condition="'$(PlatformTarget)' != 'x64' Or '$(Platform)' == 'x86'" Text="DP.LabelInspection currently supports x64 only. Do not override PlatformTarget to x86 or AnyCPU." />
   </Target>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <!-- netstandard2.0 的契约/核心层引用 DP.Vision（net48;net8.0）时 NuGet 会回退到 net48 资产并报 NU1701，
+         改为包引用前按源码引用也是同样的回退（NU1702）；属已知状态，不当作警告。 -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <!-- 工程里写 <DPVisionReference Include="DP.Vision.Algorithms" />，这里按开关换成包引用或源码引用。 -->
+  <ItemGroup Condition="'$(UseLocalDPVision)' == 'true'">
+    <ProjectReference Include="@(DPVisionReference->'$(DPVisionSourceRoot)src\%(Identity)\%(Identity).csproj')" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalDPVision)' != 'true'">
+    <PackageReference Include="@(DPVisionReference)" Version="$(DPVisionVersion)" />
+  </ItemGroup>
 </Project>

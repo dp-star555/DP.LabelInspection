@@ -3,6 +3,6 @@
         <TargetFramework>netstandard2.0</TargetFramework>
     </PropertyGroup>
     <ItemGroup>
-        <ProjectReference Include="../../../DP.Vision/src/DP.Vision.Algorithms/DP.Vision.Algorithms.csproj" />
+        <DPVisionReference Include="DP.Vision.Algorithms" />
     </ItemGroup>
 </Project>
