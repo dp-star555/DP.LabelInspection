@@ -35,6 +35,8 @@
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <Authors>DP</Authors>
     <Description>DP.LabelInspection 标签检测：$(MSBuildProjectName)</Description>
+    <!-- dpcat-inspection：包状态网页按它分类；各项目再加 dprole-* 标明主体包或功能包。 -->
+    <PackageTags>dpcat-inspection;label-inspection;machine-vision</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <RepositoryUrl>https://github.com/dp-star555/DP.LabelInspection</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
