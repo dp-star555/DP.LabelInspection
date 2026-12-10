@@ -50,6 +50,9 @@ public sealed class LineLayout
     public List<string> Ids { get; init; } = new();
 
     public List<AlignedUnit> Units { get; init; } = new();
+
+    /// <summary>点阵字的连点尺寸（像素）；1 表示普通字。</summary>
+    public int DotKernel { get; init; } = 1;
 }
 
 /// <summary>
@@ -77,13 +80,48 @@ public static class CharacterAligner
         var result = new List<LineLayout>();
         for (int i = 0; i < lines.Count; i++)
         {
-            List<(ImageRect Rect, GrayImage Patch)> blocks = GlyphSegmenter.Segment(image, lines[i]);
+            List<(ImageRect Rect, GrayImage Patch)> blocks = GlyphSegmenter.Segment(image, lines[i], out int dotKernel, out List<ImageRect> small);
             List<string> ids = GlyphSegmenter.TextElements(lineTexts[i]);
             List<AlignedUnit> units = Align(blocks.Select(b => b.Rect).ToList(), ids, id => Reference(library, refs, id));
-            result.Add(new LineLayout { Line = i, Rect = lines[i], Blocks = blocks, Ids = ids, Units = units });
+            ClaimSmallMarks(units, ids, small);
+            result.Add(new LineLayout { Line = i, Rect = lines[i], Blocks = blocks, Ids = ids, Units = units, DotKernel = dotKernel });
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 小标点（. : , ; 等）墨淡/变细时只剩很小的墨块，切字时被当成噪点略过，配对就成了“漏印”。
+    /// 漏印的是小标点、且它的预计位置（前后字之间）正好有这样的小墨块时，改为正常配对。
+    /// </summary>
+    private static void ClaimSmallMarks(List<AlignedUnit> units, List<string> ids, List<ImageRect> small)
+    {
+        if (small.Count == 0)
+        {
+            return;
+        }
+
+        var used = new HashSet<int>();
+        for (int u = 0; u < units.Count; u++)
+        {
+            AlignedUnit unit = units[u];
+            if (unit.Op != EAlignOp.Missing || unit.Chars.Length != 1 || ids[unit.Chars[0]] is not { Length: 1 } id || ".:,;'`·。，、：；".IndexOf(id[0]) < 0)
+            {
+                continue;
+            }
+
+            int left = units.Take(u).LastOrDefault(x => x.Blocks.Length > 0)?.Rect.Right ?? int.MinValue;
+            int right = units.Skip(u + 1).FirstOrDefault(x => x.Blocks.Length > 0)?.Rect.X ?? int.MaxValue;
+            var hits = Enumerable.Range(0, small.Count).Where(k => !used.Contains(k) && small[k].X >= left - 1 && small[k].Right <= right + 1).ToList();
+            if (hits.Count == 0)
+            {
+                continue;
+            }
+
+            hits.ForEach(k => used.Add(k));
+            ImageRect rect = hits.Select(k => small[k]).Aggregate((a, b) => a.Union(b));
+            units[u] = new AlignedUnit { Op = EAlignOp.Match, Chars = unit.Chars, Rect = rect };
+        }
     }
 
     private static GrayImage? Reference(GlyphLibrary? library, Dictionary<string, GrayImage?> cache, string id)

@@ -43,6 +43,36 @@ public sealed class GradingProfile
     /// <summary>单字笔画宽度相对本行中位数的偏差（逐字等级用）。</summary>
     public GradeThresholds TextCharStroke { get; set; } = new(0.20, 0.30, 0.40, 0.55, false);
 
+    /// <summary>单字印刷反差信号 PCS =（局部纸面反射率 − 字墨反射率）/ 局部纸面反射率（ISO/IEC 30116 思路；与照明强弱无关）。</summary>
+    public GradeThresholds TextPrintContrast { get; set; } = new(0.75, 0.60, 0.45, 0.30, true);
+
+    /// <summary>同字笔画偏差：同一个字多次出现时，与其中位笔画宽度的相对偏差（同字比较不受字形差异影响，可以收紧）。</summary>
+    public GradeThresholds TextSameCharStroke { get; set; } = new(0.08, 0.12, 0.17, 0.24, false);
+
+    /// <summary>相对锐度：单字边缘锐度 / 全区中位锐度。整图模糊不影响，单字拖墨、虚印会明显偏低。</summary>
+    public GradeThresholds TextRelativeSharpness { get; set; } = new(0.80, 0.70, 0.55, 0.40, true);
+
+    /// <summary>同字尺寸偏差：同一个字多次出现时，宽或高与其中位值的相对偏差（挤窄、缩小）。</summary>
+    public GradeThresholds TextSameCharSize { get; set; } = new(0.06, 0.10, 0.15, 0.22, false);
+
+    /// <summary>易混余量：最像的另一个字的字库差异 − 与本字字库的差异（越大越不易认错）。识别方面。</summary>
+    public GradeThresholds TextConfusionGap { get; set; } = new(0.30, 0.20, 0.12, 0.06, true);
+
+    /// <summary>单字墨色不均：笔画内部灰度标准差 / 反差（色带褶皱、墨量不均、局部褪色）。</summary>
+    public GradeThresholds TextInkUniformity { get; set; } = new(0.10, 0.15, 0.22, 0.30, false);
+
+    /// <summary>单字边缘毛刺：墨迹轮廓与灰度平滑后轮廓的平均偏离（像素）/ 笔画宽度，超出全区中位的部分（锯齿、毛边、飞白）。</summary>
+    public GradeThresholds TextEdgeRoughness { get; set; } = new(0.05, 0.08, 0.12, 0.18, false);
+
+    /// <summary>同字一致性：同一个字多次出现时，与其多数形状的差异面积比（无字库时的形状维度）。</summary>
+    public GradeThresholds TextSameCharDifference { get; set; } = new(0.15, 0.22, 0.30, 0.40, false);
+
+    /// <summary>字高偏差：相对本行同类字（数字/大写、汉字）中位字高。</summary>
+    public GradeThresholds TextHeightDeviation { get; set; } = new(0.06, 0.10, 0.15, 0.22, false);
+
+    /// <summary>基线偏移：字底相对本行基线的偏移 / 字高（跳字、走纸抖动）。</summary>
+    public GradeThresholds TextBaselineOffset { get; set; } = new(0.05, 0.08, 0.12, 0.18, false);
+
     /// <summary>单字与字库参考的差异面积比（缺墨+多墨 / 参考墨迹）。</summary>
     public GradeThresholds GlyphDifference { get; set; } = new(0.03, 0.06, 0.10, 0.15, false);
 

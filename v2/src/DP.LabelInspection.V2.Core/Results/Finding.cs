@@ -21,6 +21,15 @@ public sealed class Finding
 
     public string Message { get; set; } = "";
 
+    private EFindingAspect? _aspect;
+
+    /// <summary>所属方面（识别/内容/印刷质量/成像/定位/系统）。默认按代码查表，个别场景可显式指定。</summary>
+    public EFindingAspect Aspect
+    {
+        get { return _aspect ?? FindingAspects.Of(Code); }
+        set { _aspect = value; }
+    }
+
     /// <summary>原图坐标下的位置（可空）。</summary>
     public ImageRect? Rect { get; set; }
 

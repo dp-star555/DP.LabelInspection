@@ -9,7 +9,8 @@ namespace DP.LabelInspection.V2.Quality;
 /// <summary>
 /// 字符打印质量评分（自研，无模板）。逐行二值化 → 连通域 → 按水平重叠合并为字符，计算：
 /// 反差、边缘锐度（模糊/拖墨）、笔画宽度一致性（墨淡变细/洇墨变粗）、笔画空洞率（缺墨/针孔）、
-/// 杂点（飞墨）、识别置信度。综合等级取最差参数（与 ISO 规则一致），分数随缺陷程度连续变化。
+/// 杂点（飞墨）。综合等级取最差参数（与 ISO 规则一致），分数随缺陷程度连续变化。
+/// 识别置信度只作参考输出，不计入印刷质量（识别与质量是两条独立的轴）。
 /// </summary>
 public sealed class TextPrintGrader
 {
@@ -39,7 +40,7 @@ public sealed class TextPrintGrader
     /// <summary><c>characters</c> 不为 null 时填入逐字测量值（位置、空洞、锐度、笔画偏差；等级由 <see cref="CharacterAnalyzer"/> 汇总）。</summary>
     public QualityResult Grade(GrayImage image, IReadOnlyList<ImageRect> lineRects, IReadOnlyList<double>? charConfidences, List<Finding> findings, List<CharacterResult>? characters)
     {
-        var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点/置信度）" };
+        var res = new QualityResult { Method = "字符打印质量（自研：反差/锐度/笔画/空洞/杂点）" };
         var contrasts = new List<double>();
         var sharpness = new List<double>();
         var strokes = new List<double>();
@@ -67,7 +68,9 @@ public sealed class TextPrintGrader
             }
 
             contrasts.Add(_p.Reflectance(bgMean) - _p.Reflectance(inkMean));
-            List<Blob> blobs = ConnectedComponents.Find(ink, 1, out _);
+            // 点阵字：按连点后的块分字，笔画测量仍用原墨迹（CharMask 取落在字块范围内的原墨迹）。
+            BinaryMask joined = DotMatrix.Join(ink, out int dotKernel);
+            List<Blob> blobs = ConnectedComponents.Find(joined, 1, out _);
             if (blobs.Count == 0)
             {
                 continue;
@@ -79,8 +82,10 @@ public sealed class TextPrintGrader
                 continue;
             }
 
-            double medianArea = ImageOps.Median(chars.Select(c => (double)c.Area).ToArray());
-            double medianHeight = ImageOps.Median(chars.Select(c => (double)c.Bounds.Height).ToArray());
+            // 字的面积/高度参考只用主体墨块：麻点多的时候中位数会落在麻点上。
+            List<CharGroup> body = MainGroups(chars, blobs);
+            double medianArea = ImageOps.Median(body.Select(c => (double)c.Area).ToArray());
+            double medianHeight = ImageOps.Median(body.Select(c => (double)c.Bounds.Height).ToArray());
             float[] dt = DistanceTransform.Compute(ink);
             (float[] gx, float[] gy) = Gradient.Sobel(crop);
             double contrastPx = Math.Max(1, bgMean - inkMean);
@@ -212,7 +217,12 @@ public sealed class TextPrintGrader
         if (charConfidences != null && charConfidences.Count > 0)
         {
             double minConf = charConfidences.Min();
-            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), _p.TextConfidence.Continuous(minConf)));
+            // 识别指标，不计入印刷质量：质量差的字可能照样读得准，读不准也可能是字体/模型的原因。
+            res.Metrics.Add(new QualityMetric("ocr_confidence", "最低字符置信度", Math.Round(minConf, 3), _p.TextConfidence.Continuous(minConf))
+            {
+                Informational = true,
+                Note = "识别指标，不计入印刷质量等级",
+            });
         }
         else
         {
@@ -238,16 +248,38 @@ public sealed class TextPrintGrader
     }
 
     /// <summary>按水平投影重叠把连通域合并为字符（兼容 i、j、中文偏旁等多部件字符）。</summary>
+    /// <summary>不是细小墨点的字块（全是细小墨点时返回全部）。</summary>
+    internal static List<CharGroup> MainGroups(List<CharGroup> chars, List<Blob> blobs)
+    {
+        double h = Specks.ReferenceHeight(blobs);
+        double lim = Math.Max(2, 0.2 * h);
+        List<CharGroup> body = chars.Where(c => c.Bounds.Width >= lim || c.Bounds.Height >= lim).ToList();
+        return body.Count > 0 ? body : chars;
+    }
+
     internal static List<CharGroup> GroupCharacters(List<Blob> blobs, int lineHeight)
     {
         var groups = new List<CharGroup>();
+        double refH = Specks.ReferenceHeight(blobs);
         foreach (Blob b in blobs.OrderBy(b => b.Bounds.X))
         {
             CharGroup? target = null;
+            // 细小墨点只并入上下紧挨着的字（i、j 的点）或上下对齐的另一个小点（冒号的两点），离得远的麻点自成一块，不把字的外接框撑高。
+            bool speck = Specks.IsSpeck(b, refH);
             foreach (CharGroup g in groups)
             {
                 int overlap = Math.Min(g.Bounds.Right, b.Bounds.Right) - Math.Max(g.Bounds.X, b.Bounds.X);
                 int minW = Math.Min(g.Bounds.Width, b.Bounds.Width);
+                bool smallGroup = g.Bounds.Width < 0.4 * refH && g.Bounds.Height < 0.4 * refH;
+                if (speck && !smallGroup)
+                {
+                    int vgap = Math.Max(g.Bounds.Y - b.Bounds.Bottom, b.Bounds.Y - g.Bounds.Bottom);
+                    if (vgap > Math.Max(2, 0.15 * refH))
+                    {
+                        continue;
+                    }
+                }
+
                 if (overlap > 0 && overlap >= 0.5 * minW)
                 {
                     target = g;

@@ -38,6 +38,15 @@ public sealed class LabelNodeOutputs
 
     public bool ChecksComplete { get; init; }
 
+    /// <summary>识别结论（识别 + 内容）。</summary>
+    public EVerdict ReadVerdict { get; init; }
+
+    /// <summary>印刷质量结论。</summary>
+    public EVerdict QualityVerdict { get; init; }
+
+    /// <summary>各区域识别余量的最小值（0–4），未测时为 null。</summary>
+    public int? ReadMargin { get; init; }
+
     /// <summary>未完成的检查（code: 说明）。</summary>
     public IReadOnlyList<string> IncompleteChecks { get; init; } = Array.Empty<string>();
 
@@ -60,6 +69,9 @@ public sealed class LabelNodeOutputs
         return portKey switch
         {
             NodePorts.Verdict => Verdict,
+            NodePorts.ReadVerdict => ReadVerdict,
+            NodePorts.QualityVerdict => QualityVerdict,
+            NodePorts.ReadMargin => ReadMargin,
             NodePorts.ChecksComplete => ChecksComplete,
             NodePorts.ImagingProblems => ImagingProblems,
             NodePorts.Readings => Readings,
@@ -76,7 +88,7 @@ public sealed class LabelNodeOutputs
         IEnumerable<Finding> all = report.Findings.Concat(report.Zones.SelectMany(z => z.Findings));
         List<Finding> list = all.ToList();
         var incomplete = list.Where(f => f.Verdict == EVerdict.Error).Select(f => $"{f.Code}: {f.Message}").Distinct().ToList();
-        var imaging = list.Where(f => f.Code.StartsWith("image_", StringComparison.Ordinal)).Select(f => f.Code).Distinct().ToList();
+        var imaging = list.Where(f => f.Aspect == EFindingAspect.Imaging).Select(f => f.Code).Distinct().ToList();
         var readings = new Dictionary<string, IReadOnlyList<string>>();
         foreach (ZoneResult z in report.Zones)
         {
@@ -97,6 +109,9 @@ public sealed class LabelNodeOutputs
         return new LabelNodeOutputs
         {
             Verdict = report.Verdict,
+            ReadVerdict = report.ReadVerdict,
+            QualityVerdict = report.QualityVerdict,
+            ReadMargin = report.Zones.Where(z => z.Recognition?.Margin != null).Select(z => z.Recognition!.Margin).Min(),
             ChecksComplete = incomplete.Count == 0,
             IncompleteChecks = incomplete,
             ImagingProblems = imaging,

@@ -65,6 +65,38 @@ public sealed class LinearBarcodeGrader
         (int barTop, int barBottom) = FindBarRows(crop, zoneStart, zoneLen);
         if (barBottom - barTop < 3)
         {
+            // 条空全部被填没（高度压缩/密度过高/洇墨）时区域里只剩一块实心墨迹：量出它的宽高比，
+            // 有标准宽高比时照样能说出被压缩了多少。
+            if (SolidBlock(crop, zoneStart, zoneLen) is (int bw0, int bh0, double fill))
+            {
+                // 实心墨块没有条纹，条的走向是按梯度猜的（扁块会被当成横放）：有标准宽高比时取与之更接近的方向。
+                (int bw, int bh) = (bw0, bh0);
+                if (ReferenceAspect is double refO && refO > 0 && bh0 > 0 && bw0 > 0
+                    && Math.Abs(Math.Log(bh0 / (double)bw0 / refO)) < Math.Abs(Math.Log(bw0 / (double)bh0 / refO)))
+                {
+                    (bw, bh) = (bh0, bw0);
+                }
+
+                double blockAspect = bw / (double)Math.Max(1, bh);
+                string why = $"区域内只剩一块实心墨迹（{bw}×{bh}px，填充 {fill:P0}），条空已全部被填没";
+                result.Metrics.Add(new QualityMetric("symbol_width", "条码宽度", bw, 4, "px") { Informational = true, Note = "实心墨块宽度" });
+                result.Metrics.Add(new QualityMetric("symbol_aspect", "宽高比", Math.Round(blockAspect, 4), 4) { Informational = true, Note = "实心墨块的宽/高" });
+                if (ReferenceAspect is double refB && refB > 0)
+                {
+                    double ratio = blockAspect / refB;
+                    double dev = Math.Abs(ratio - 1);
+                    if (ratio < 1 && dev >= 0.05)
+                    {
+                        why += $"；相对标准宽高比 {refB:F3} 横向压缩 {dev:P0}";
+                        result.Metrics.Add(new QualityMetric("width_deviation", "横向尺寸偏差", Math.Round(dev, 4), _p.BarcodeWidthDeviation.Continuous(dev)) { Note = $"按实心墨块测得横向压缩 {dev:P1}" });
+                        findings.Add(new Finding("barcode_compressed", EVerdict.Fail, $"条码横向压缩约 {dev:P0}（按实心墨块测量，宽高比 {blockAspect:F3}，标准 {refB:F3}），检查打印机走纸/步进与打印分辨率设置", zone));
+                    }
+                }
+
+                findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, why + "：常见原因是横向压缩、条码密度对打印/成像分辨率过高、洇墨，或图像严重模糊", zone));
+                return result;
+            }
+
             findings.Add(new Finding("barcode_structure_missing", EVerdict.Fail, "区域内未找到条/空结构", zone));
             return result;
         }
@@ -231,6 +263,43 @@ public sealed class LinearBarcodeGrader
         }
 
         return sx >= sy;
+    }
+
+    /// <summary>区域里最大的一块深色墨迹：足够大且填得满（≥ 60%）时返回其宽、高、填充率。</summary>
+    private static (int Width, int Height, double Fill)? SolidBlock(GrayImage crop, int start, int len)
+    {
+        int end = Math.Min(crop.Width, start + len);
+        if (end - start < 8 || crop.Height < 8)
+        {
+            return null;
+        }
+
+        GrayImage sub = crop.Crop(new ImageRect(start, 0, end - start, crop.Height));
+        int[] hist = Thresholding.Histogram(sub);
+        int t = Thresholding.Otsu(hist);
+        if (Thresholding.Percentile(hist, 0.95) - Thresholding.Percentile(hist, 0.05) < 30)
+        {
+            return null;
+        }
+
+        // 条空没填满时会剩下几段：取与最高墨块同高（≥ 60%）、且纵向重叠的所有墨块的外接框作为符号范围。
+        List<Blob> blobs = ConnectedComponents.Find(Thresholding.Global(sub, t), 1);
+        Blob? tall = blobs.OrderByDescending(b => b.Bounds.Height).ThenByDescending(b => b.Area).FirstOrDefault();
+        if (tall == null || tall.Bounds.Height < 8)
+        {
+            return null;
+        }
+
+        var parts = blobs.Where(b => b.Bounds.Height >= 0.6 * tall.Bounds.Height
+            && Math.Min(b.Bounds.Bottom, tall.Bounds.Bottom) - Math.Max(b.Bounds.Y, tall.Bounds.Y) >= 0.6 * tall.Bounds.Height).ToList();
+        ImageRect box = parts.Select(b => b.Bounds).Aggregate((a, b) => a.Union(b));
+        if (box.Width < 8)
+        {
+            return null;
+        }
+
+        double fill = parts.Sum(b => (double)b.Area) / (box.Width * (double)box.Height);
+        return fill >= 0.6 ? (box.Width, box.Height, fill) : null;
     }
 
     /// <summary>找出条的上下范围：边缘跳变多的行。避免把条码下方的人读文字当成条。</summary>
@@ -621,6 +690,13 @@ public sealed class LinearBarcodeGrader
         }
 
         m.Growth = ((nb > 0 ? growthBar / nb : 0) - (ns > 0 ? growthSpace / ns : 0)) / 2;
+
+        // 增益较大时按“取整到模块”的算法会错位（条只剩 0.3X 也被算成 1X）：改用与增益无关的估计——
+        // 模块宽取自相邻条+空之和（墨迹扩散不改变它），增益 =（窄条宽 − 窄空宽）/ 2，窄元素取第 10 百分位。
+        if (PairGrowth(elements.Select(e => e.bar).ToArray(), widths) is double pair && Math.Abs(pair) > Math.Abs(m.Growth) && Math.Abs(pair) > 0.25)
+        {
+            m.Growth = pair;
+        }
         if (integerModules)
         {
             // 可译码度用“相似边距离”（相邻条+空之和）判定：它与墨迹扩散无关，ISO 15416 的参考译码也基于此。
@@ -665,6 +741,53 @@ public sealed class LinearBarcodeGrader
     }
 
     /// <summary>估计模块宽 X：在最窄元素附近搜索，使所有元素宽度最接近整数倍。</summary>
+    /// <summary>与印刷增益无关的条宽增益估计（单位 X，正值 = 条变宽）。元素太少时为 null。</summary>
+    internal static double? PairGrowth(bool[] isBar, double[] widths)
+    {
+        if (widths.Length < 10)
+        {
+            return null;
+        }
+
+        var pairs = new double[widths.Length - 1];
+        for (int k = 0; k + 1 < widths.Length; k++)
+        {
+            pairs[k] = widths[k] + widths[k + 1];
+        }
+
+        double[] sortedPairs = pairs.OrderBy(v => v).ToArray();
+        double p10 = sortedPairs[sortedPairs.Length / 10] / 2;
+        double x = p10;
+        double bestErr = double.MaxValue;
+        for (double c = p10 * 0.7; c <= p10 * 1.3; c += p10 * 0.01)
+        {
+            double err = 0;
+            foreach (double e in pairs)
+            {
+                double mm = e / c;
+                double r = Math.Max(2, Math.Round(mm));
+                err += (mm - r) * (mm - r);
+            }
+
+            if (err < bestErr)
+            {
+                bestErr = err;
+                x = c;
+            }
+        }
+
+        double[] bars = widths.Where((w, i) => isBar[i]).OrderBy(v => v).ToArray();
+        double[] spaces = widths.Where((w, i) => !isBar[i]).OrderBy(v => v).ToArray();
+        if (bars.Length < 4 || spaces.Length < 4 || x <= 0)
+        {
+            return null;
+        }
+
+        double nb = bars[bars.Length / 10];
+        double ns = spaces[spaces.Length / 10];
+        return Math.Round((nb - ns) / 2 / x, 3);
+    }
+
     internal static double EstimateModule(double[] widths)
     {
         double[] sorted = widths.OrderBy(w => w).ToArray();

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace DP.LabelInspection.V2.Imaging;
 
@@ -284,6 +285,146 @@ public static class ImageOps
     }
 
     /// <summary>整数倍块平均缩小（用于只需要粗尺度信息的分析，如方向/倾斜判断）。</summary>
+    /// <summary>
+    /// 照明不均程度 0–1：在缩小 4 倍的图上用最大值滤波估计纸面亮度，只取较亮的 60%（纸面）拟合一个平面，
+    /// 1 − 平面在四角的最小值 / 最大值。0 = 纸面各处一样亮；0.5 = 一侧只有另一侧一半亮。
+    /// 用平面而不是直接取最暗处：区域里混进标签外的深色背景、粗边框、大色块时不会被当成照明不均。
+    /// k 同 <see cref="FlattenIllumination"/>（原图像素）。
+    /// </summary>
+    public static double IlluminationUnevenness(GrayImage src, int k)
+    {
+        int f = src.Width >= 64 && src.Height >= 64 ? 4 : 1;
+        GrayImage small = Shrink(src, f);
+        int w = small.Width;
+        int h = small.Height;
+        if (w < 4 || h < 4)
+        {
+            return 0;
+        }
+
+        byte[] bg = MaxFilter(small, Math.Max(3, k / f) | 1);
+        byte[] sorted = (byte[])bg.Clone();
+        Array.Sort(sorted);
+        int cut = sorted[(int)(0.40 * (sorted.Length - 1))];
+        double n = 0, sx = 0, sy = 0, sv = 0, sxx = 0, syy = 0, sxy = 0, sxv = 0, syv = 0;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int v = bg[y * w + x];
+                if (v < cut)
+                {
+                    continue;
+                }
+
+                n++;
+                sx += x;
+                sy += y;
+                sv += v;
+                sxx += x * (double)x;
+                syy += y * (double)y;
+                sxy += x * (double)y;
+                sxv += x * (double)v;
+                syv += y * (double)v;
+            }
+        }
+
+        if (n < 10)
+        {
+            return 0;
+        }
+
+        // 最小二乘平面 v = a + b·x + c·y（中心化求解 2×2）。
+        double mx = sx / n, my = sy / n, mv = sv / n;
+        double cxx = sxx / n - mx * mx, cyy = syy / n - my * my, cxy = sxy / n - mx * my;
+        double cxv = sxv / n - mx * mv, cyv = syv / n - my * mv;
+        double det = cxx * cyy - cxy * cxy;
+        double b = 0, c = 0;
+        if (Math.Abs(det) > 1e-9)
+        {
+            b = (cxv * cyy - cyv * cxy) / det;
+            c = (cyv * cxx - cxv * cxy) / det;
+        }
+        else if (cxx > 1e-9)
+        {
+            b = cxv / cxx;
+        }
+        else if (cyy > 1e-9)
+        {
+            c = cyv / cyy;
+        }
+
+        double a = mv - b * mx - c * my;
+        double[] corners = { a, a + b * (w - 1), a + c * (h - 1), a + b * (w - 1) + c * (h - 1) };
+        double lo = corners.Min();
+        double hi = corners.Max();
+        return hi <= 1 ? 0 : Math.Clamp(1 - Math.Max(0, lo) / hi, 0, 1);
+    }
+
+    /// <summary>
+    /// 照明拉平：用 k×k 灰度最大值滤波（再平滑）估计纸面亮度，逐像素按它提亮到最亮纸面（第 95 百分位）的水平。
+    /// 最亮处的灰度不变，所以反射率标定仍然有效。用于光照梯度、暗角下读码器全局阈值失效、反差被低估的情况。
+    /// k 要大于最宽的深色块（条、模块团）。
+    /// </summary>
+    /// <param name="target">拉平后的纸面灰度；null = 保持最亮纸面（第 95 百分位）不变，用于评级。读码时可给固定值。</param>
+    public static GrayImage FlattenIllumination(GrayImage src, int k, double? target = null)
+    {
+        int w = src.Width;
+        int h = src.Height;
+        byte[] bg = MaxFilter(src, k);
+        GrayImage smooth = GaussianBlur(new GrayImage(w, h, bg), Math.Max(1, k / 4.0));
+        byte[] sorted = (byte[])smooth.Pixels.Clone();
+        Array.Sort(sorted);
+        double level = target ?? Math.Max(16, (int)sorted[(int)(0.95 * (sorted.Length - 1))]);
+        var dst = new GrayImage(w, h);
+        for (int i = 0; i < dst.Pixels.Length; i++)
+        {
+            double b = Math.Max(16, (int)smooth.Pixels[i]);
+            dst.Pixels[i] = (byte)Math.Clamp(Math.Round(level * src.Pixels[i] / b), 0, 255);
+        }
+
+        return dst;
+    }
+
+    /// <summary>k×k 灰度最大值滤波（可分离）。</summary>
+    private static byte[] MaxFilter(GrayImage src, int k)
+    {
+        int w = src.Width;
+        int h = src.Height;
+        int r = Math.Max(1, k / 2);
+        var tmp = new byte[w * h];
+        var bg = new byte[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int m = 0;
+                for (int xx = Math.Max(0, x - r); xx <= Math.Min(w - 1, x + r); xx++)
+                {
+                    m = Math.Max(m, src.Pixels[y * w + xx]);
+                }
+
+                tmp[y * w + x] = (byte)m;
+            }
+        }
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int m = 0;
+                for (int yy = Math.Max(0, y - r); yy <= Math.Min(h - 1, y + r); yy++)
+                {
+                    m = Math.Max(m, tmp[yy * w + x]);
+                }
+
+                bg[y * w + x] = (byte)m;
+            }
+        }
+
+        return bg;
+    }
+
     public static GrayImage Shrink(GrayImage src, int f)
     {
         if (f <= 1)

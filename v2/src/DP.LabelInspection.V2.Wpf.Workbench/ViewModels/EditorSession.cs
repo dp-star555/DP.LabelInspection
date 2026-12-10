@@ -485,7 +485,10 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
 
             int ng = _report.Zones.Count(z => z.Verdict >= EVerdict.Fail) + _report.Bindings.Count(b => b.Verdict >= EVerdict.Fail);
             string geometry = (_report.Rotation != 0 ? $" · 旋正 {_report.Rotation}°" : "") + (_report.Skew != 0 ? $" · 纠偏 {_report.Skew:+0.0;-0.0}°" : "");
-            return $"{_report.ElapsedMs:F0} ms · {_report.Zones.Count} 区域 · {ng} 项 NG{geometry}";
+            // 识别与质量分开给出：质量差但读得出的标签一眼能看出来。
+            string axes = $"识别 {VerdictPresentation.ToText(_report.ReadVerdict)} · 质量 {VerdictPresentation.ToText(_report.QualityVerdict)}"
+                + (_report.ImagingVerdict >= EVerdict.Review ? " · 有成像问题" : "");
+            return $"{axes}\n{_report.ElapsedMs:F0} ms · {_report.Zones.Count} 区域 · {ng} 项 NG{geometry}";
         }
     }
 
@@ -1350,7 +1353,7 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
 
     private static bool IsImagingCode(string code)
     {
-        return code.StartsWith("image_", StringComparison.Ordinal);
+        return FindingAspects.Of(code) == EFindingAspect.Imaging;
     }
 
     /// <summary>显示一份报告（主检测、节点试运行共用）。先在内存里组好所有行和标记，再整批替换。</summary>
@@ -1370,7 +1373,8 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
         foreach (ZoneResult zr in report.Zones)
         {
             string quality = zr.Quality == null ? "" : $"{zr.Quality.Letter} / {zr.Quality.Score:F0}";
-            string msg = string.Join("；", zr.Findings.Where(f => f.Verdict != EVerdict.Pass).Select(f => f.Message));
+            string issues = string.Join("；", zr.Findings.Where(f => f.Verdict != EVerdict.Pass).Select(f => $"[{f.Aspect.ToDisplay()}] {f.Message}"));
+            string msg = zr.Verdict == EVerdict.Pass || string.IsNullOrEmpty(zr.Summary) ? issues : $"{zr.Summary}。{issues}";
             string reading = zr.Recognition?.Text.Replace("\n", " ⏎ ") ?? "";
             rows.Add(new ResultRow
             {
@@ -1378,12 +1382,13 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                 Name = zr.Name,
                 Kind = zr.Kind.ToDisplay(),
                 Reading = reading,
+                ReadText = zr.ReadStatus.ToDisplay() + (zr.Recognition?.Margin is int margin ? $" · 余量{Inspection.RecognitionMargin.Letter(margin)}" : ""),
                 Quality = quality,
                 Verdict = zr.Verdict,
                 Message = msg,
                 ZoneId = zr.ZoneId,
                 ElapsedMs = zr.ElapsedMs,
-                IsImaging = zr.Verdict != EVerdict.Pass && zr.Findings.Where(f => f.Verdict == zr.Verdict).All(f => IsImagingCode(f.Code)),
+                IsImaging = zr.Verdict != EVerdict.Pass && zr.Findings.Where(f => f.Verdict == zr.Verdict).All(f => f.Aspect == EFindingAspect.Imaging),
             });
             if (zoneById.TryGetValue(zr.ZoneId, out ZoneItem? vm))
             {
@@ -1533,6 +1538,43 @@ public sealed partial class EditorSession : ObservableObject, IDisposable
                 Tone = !m.Applicable || m.Informational ? Tone.Neutral : VerdictPresentation.GradeTone(m.Letter),
                 Note = m.Note ?? "",
             });
+        }
+
+        // 字符区的多维度分析：每个维度给出最差的字和平均等级（分析用，除已计入等级的参数外不影响判定）。
+        foreach (DimensionSummary d in zr.Quality.Dimensions)
+        {
+            EGrade worst = GradeScale.ToLetter(d.WorstGrade);
+            string who = d.WorstIndex is int i ? $"第 {i + 1} 字{(d.WorstChar != null ? $"“{d.WorstChar}”" : "")}" : "";
+            metrics.Add(new MetricItem
+            {
+                Name = (d.Aspect == EFindingAspect.Recognition ? "识别·" : "维度·") + d.Name,
+                ValueText = $"平均 {GradeScale.ToLetter(d.MeanGrade)}，最差 {who}",
+                Grade = worst.ToString(),
+                Fraction = d.WorstGrade / 4,
+                Tone = VerdictPresentation.GradeTone(worst),
+                Note = $"{d.Measured} 个字；{d.Note}",
+            });
+        }
+
+        // 识别余量与第二识别方法：识别方面，和印刷质量分开显示。
+        if (zr.Recognition?.Margin is int margin)
+        {
+            string letter = Inspection.RecognitionMargin.Letter(margin);
+            EGrade g = Enum.TryParse(letter, out EGrade parsed) ? parsed : EGrade.F;
+            metrics.Add(new MetricItem
+            {
+                Name = "识别·余量",
+                ValueText = $"{margin}/4 级",
+                Grade = letter,
+                Fraction = margin / 4.0,
+                Tone = VerdictPresentation.GradeTone(g),
+                Note = zr.Recognition.MarginNote ?? "",
+            });
+        }
+
+        if (zr.Recognition?.CrossCheck is string cross)
+        {
+            metrics.Add(new MetricItem { Name = "识别·交叉验证", ValueText = cross.Contains("不一致") ? "不一致" : "一致", Grade = "参考", Tone = Tone.Neutral, Note = cross });
         }
 
         SelectedMetrics.ReplaceAll(metrics);

@@ -62,6 +62,15 @@ public sealed class InspectionReport
 
     public EVerdict Verdict { get; set; }
 
+    /// <summary>识别与内容（含数据绑定）方面的最差判定：标签能不能被正确读出。</summary>
+    public EVerdict ReadVerdict { get; set; }
+
+    /// <summary>印刷质量方面的最差判定：印得好不好（质量差的标签可能仍然读得出）。</summary>
+    public EVerdict QualityVerdict { get; set; }
+
+    /// <summary>成像方面的最差判定：调相机/光源，不是印刷问题。</summary>
+    public EVerdict ImagingVerdict { get; set; }
+
     /// <summary>质量趋势预警（由 <see cref="Trends.QualityTrendMonitor"/> 填写；不影响判定）。</summary>
     public List<Trends.TrendAlert> TrendAlerts { get; set; } = new();
 
@@ -101,6 +110,47 @@ public sealed class InspectionReport
         }
 
         Verdict = v;
+        EVerdict read = EVerdict.Pass;
+        EVerdict quality = EVerdict.Pass;
+        EVerdict imaging = EVerdict.Pass;
+        foreach (ZoneResult z in Zones)
+        {
+            z.Assess();
+            read = Max(read, z.ReadVerdict);
+            quality = Max(quality, z.QualityVerdict);
+            imaging = Max(imaging, z.ImagingVerdict);
+        }
+
+        foreach (BindingResult b in Bindings)
+        {
+            read = Max(read, b.Verdict);
+        }
+
+        foreach (Finding f in Findings)
+        {
+            switch (f.Aspect)
+            {
+                case EFindingAspect.Recognition:
+                case EFindingAspect.Content:
+                    read = Max(read, f.Verdict);
+                    break;
+                case EFindingAspect.PrintQuality:
+                    quality = Max(quality, f.Verdict);
+                    break;
+                case EFindingAspect.Imaging:
+                    imaging = Max(imaging, f.Verdict);
+                    break;
+            }
+        }
+
+        ReadVerdict = read;
+        QualityVerdict = quality;
+        ImagingVerdict = imaging;
         return v;
+    }
+
+    private static EVerdict Max(EVerdict a, EVerdict b)
+    {
+        return b > a ? b : a;
     }
 }

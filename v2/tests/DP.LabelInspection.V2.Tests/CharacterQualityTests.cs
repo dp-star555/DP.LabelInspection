@@ -6,6 +6,7 @@ using DP.LabelInspection.V2.Engines;
 using DP.LabelInspection.V2.Glyphs;
 using DP.LabelInspection.V2.Imaging;
 using DP.LabelInspection.V2.Inspection;
+using DP.LabelInspection.V2.Quality;
 using DP.LabelInspection.V2.Recipes;
 using DP.LabelInspection.V2.Results;
 using DP.LabelInspection.V2.Tests.TestSupport;
@@ -194,5 +195,84 @@ public class CharacterQualityTests
         Assert.Equal(EAlignOp.Match, dash.Op);
         Assert.Single(dash.Blocks);
         Assert.Contains(units, u => u.Op == EAlignOp.Broken && u.Chars.SequenceEqual(new[] { 3 }));
+    }
+
+    private static (GrayImage img, ImageRect text) DotLabel(string text, int pitch, int dot)
+    {
+        // 喷码点阵：每个 5×7 字形点画成 dot×dot 的方点，点距 pitch。
+        GrayImage img = LabelFactory.Blank(600, 200);
+        int x0 = 60;
+        int y0 = 60;
+        int cx = x0;
+        foreach (char ch in text)
+        {
+            if (ch == ' ')
+            {
+                cx += 4 * pitch;
+                continue;
+            }
+
+            string[] g = BitmapFont.Glyphs[ch];
+            for (int r = 0; r < 7; r++)
+            {
+                for (int c = 0; c < 5; c++)
+                {
+                    if (g[r][c] == '#')
+                    {
+                        LabelFactory.FillRect(img, new ImageRect(cx + c * pitch, y0 + r * pitch, dot, dot), 20);
+                    }
+                }
+            }
+
+            cx += 6 * pitch;
+        }
+
+        LabelFactory.AddNoise(img, 4, 7);
+        return (img, ImageRect.FromBounds(x0, y0, cx, y0 + 7 * pitch));
+    }
+
+    [Fact]
+    public async Task Dot_matrix_characters_are_joined_before_segmentation()
+    {
+        // 喷码点阵字每个点都是一块：不连点会满屏“断笔/多印”。
+        (GrayImage img, ImageRect r) = DotLabel("LOT 2026", 5, 3);
+        ZoneResult z = await Run(img, r, "LOT 2026", recognize: false);
+        Assert.DoesNotContain(z.Findings, f => f.Code is "text_broken" or "text_touching" or "text_missing_char" or "text_extra_mark");
+        Assert.Equal(7, z.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Background_specks_do_not_break_line_and_character_segmentation()
+    {
+        // 底材麻点：不能把行高撑大，也不能并进字里变成断笔/多印。
+        GrayImage img = LabelFactory.Blank(600, 200);
+        ImageRect r = BitmapFont.Draw(img, "AB12CD", 60, 60, Scale);
+        var rnd = new System.Random(3);
+        for (int i = 0; i < 120; i++)
+        {
+            LabelFactory.FillRect(img, new ImageRect(40 + rnd.Next(260), 40 + rnd.Next(80), 2, 2), 90);
+        }
+
+        LabelFactory.AddNoise(img, 4, 7);
+        ZoneResult z = await Run(img, r, "AB12CD", recognize: false);
+        Assert.DoesNotContain(z.Findings, f => f.Code is "text_broken" or "text_touching" or "text_missing_char");
+        Assert.All(z.Characters, c => Assert.InRange(c.Rect.Height, 30, 52)); // 字高 35；紧贴字的麻点可能并入（与 i 的点同规则），但行高不能被撑大
+    }
+
+    [Fact]
+    public void Junction_strength_separates_ink_bridge_from_blur()
+    {
+        // 两个竖条：中间用实墨连起来是真粘连；只靠模糊连成浅灰是成像问题。
+        GrayImage solid = LabelFactory.Blank(40, 30);
+        LabelFactory.FillRect(solid, new ImageRect(4, 2, 12, 26), 20);
+        LabelFactory.FillRect(solid, new ImageRect(24, 2, 12, 26), 20);
+        LabelFactory.FillRect(solid, new ImageRect(16, 12, 8, 4), 20);
+        Assert.True(CharacterAnalyzer.JunctionStrength(solid, 2) > 0.9);
+
+        GrayImage blurred = LabelFactory.Blank(40, 30);
+        LabelFactory.FillRect(blurred, new ImageRect(4, 2, 12, 26), 20);
+        LabelFactory.FillRect(blurred, new ImageRect(24, 2, 12, 26), 20);
+        LabelFactory.FillRect(blurred, new ImageRect(16, 2, 8, 26), 170);
+        Assert.True(CharacterAnalyzer.JunctionStrength(blurred, 2) < CharacterAnalyzer.WeakJunction);
     }
 }

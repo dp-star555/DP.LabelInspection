@@ -221,4 +221,153 @@ internal static class Degrade
             }
         }
     }
+
+    /// <summary>横向运动模糊（传送带速度快、曝光时间长）：长度 <paramref name="len"/> 像素的水平均值。</summary>
+    public static GrayImage MotionBlur(GrayImage src, int len)
+    {
+        var dst = new GrayImage(src.Width, src.Height);
+        int h = len / 2;
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                int sum = 0;
+                for (int k = -h; k < len - h; k++)
+                {
+                    sum += src.GetClamped(x + k, y);
+                }
+
+                dst[x, y] = (byte)(sum / len);
+            }
+        }
+
+        return dst;
+    }
+
+    /// <summary>JPEG 压缩后再解码（相机/传输压缩）。</summary>
+    public static GrayImage Jpeg(GrayImage src, int quality)
+    {
+        var info = new SkiaSharp.SKImageInfo(src.Width, src.Height, SkiaSharp.SKColorType.Gray8, SkiaSharp.SKAlphaType.Opaque);
+        using var bmp = new SkiaSharp.SKBitmap(info);
+        System.Runtime.InteropServices.Marshal.Copy(src.Pixels, 0, bmp.GetPixels(), src.Pixels.Length);
+        using SkiaSharp.SKData data = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, quality);
+        using var back = SkiaSharp.SKBitmap.Decode(data);
+        var dst = new GrayImage(src.Width, src.Height);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                dst[x, y] = back.GetPixel(x, y).Red;
+            }
+        }
+
+        return dst;
+    }
+
+    /// <summary>
+    /// 梯形透视：上边宽度 ×(1-k)、下边 ×(1+k)（相机绕水平轴没有正对标签）。
+    /// 用真实的单应变换（行距也随远近变化），不是逐行线性缩放：后者不是相机能拍出来的几何，
+    /// 会让按四角求单应采样的读码器（如 QR）中部错位约一个模块。
+    /// </summary>
+    public static GrayImage Keystone(GrayImage src, double k)
+    {
+        var dst = new GrayImage(src.Width, src.Height);
+        double cx = src.Width / 2.0;
+        double h = src.Height;
+        // 源行 v∈[0,1] → 目标行 y = H(1+a)v/(1+av)，该行宽度比例 (1-k)/(1+av)，a 使底边比例为 1+k。
+        double a = -2 * k / (1 + k);
+        for (int y = 0; y < src.Height; y++)
+        {
+            double v = y / (h * (1 + a) - a * y);
+            double scale = (1 - k) / (1 + a * v);
+            double sy = v * h;
+            int y0 = (int)Math.Floor(sy);
+            double fy = sy - y0;
+            for (int x = 0; x < src.Width; x++)
+            {
+                double sx = cx + (x - cx) / scale;
+                int x0 = (int)Math.Floor(sx);
+                double fx = sx - x0;
+                double top = src.GetClamped(x0, y0) * (1 - fx) + src.GetClamped(x0 + 1, y0) * fx;
+                double bottom = src.GetClamped(x0, y0 + 1) * (1 - fx) + src.GetClamped(x0 + 1, y0 + 1) * fx;
+                dst[x, y] = (byte)Math.Round(top * (1 - fy) + bottom * fy);
+            }
+        }
+
+        return dst;
+    }
+
+    /// <summary>墨迹向外扩 <paramref name="r"/> 像素（洇墨/加热过高）：最小值滤波。</summary>
+    public static GrayImage Bleed(GrayImage src, int r)
+    {
+        var dst = new GrayImage(src.Width, src.Height);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                int m = 255;
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (dx * dx + dy * dy <= r * r)
+                        {
+                            m = Math.Min(m, src.GetClamped(x + dx, y + dy));
+                        }
+                    }
+                }
+
+                dst[x, y] = (byte)m;
+            }
+        }
+
+        return dst;
+    }
+
+    /// <summary>墨迹向内收 <paramref name="r"/> 像素（墨淡/加热不足）：最大值滤波。</summary>
+    public static GrayImage Thin(GrayImage src, int r)
+    {
+        var dst = new GrayImage(src.Width, src.Height);
+        for (int y = 0; y < src.Height; y++)
+        {
+            for (int x = 0; x < src.Width; x++)
+            {
+                int m = 0;
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (dx * dx + dy * dy <= r * r)
+                        {
+                            m = Math.Max(m, src.GetClamped(x + dx, y + dy));
+                        }
+                    }
+                }
+
+                dst[x, y] = (byte)m;
+            }
+        }
+
+        return dst;
+    }
+
+    /// <summary>背景麻点（纸纤维、底材斑点、灰尘）：每万像素 <paramref name="perTenThousand"/> 个 1–2px 的暗点。</summary>
+    public static void Speckle(GrayImage img, double perTenThousand, byte level, int seed)
+    {
+        var rnd = new Random(seed);
+        int n = (int)(img.Width * img.Height * perTenThousand / 10000);
+        for (int i = 0; i < n; i++)
+        {
+            int x = rnd.Next(img.Width - 2);
+            int y = rnd.Next(img.Height - 2);
+            int sz = 1 + rnd.Next(2);
+            for (int dy = 0; dy < sz; dy++)
+            {
+                for (int dx = 0; dx < sz; dx++)
+                {
+                    img[x + dx, y + dy] = (byte)Math.Min(img[x + dx, y + dy], level);
+                }
+            }
+        }
+    }
 }
