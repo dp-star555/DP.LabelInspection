@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    # 临时加上本分支：先把 vendor 里的 ModernUI 包推到包源（TagEngine 等仓库要用），合并前去掉。
-    branches: [main, claude/project-thread-0fd2fb]
+    branches: [main]
     tags: ["v*"]
   pull_request:
 
@@ -24,6 +23,26 @@ jobs:
       - name: Feed credentials
         shell: pwsh
         run: dotnet nuget update source dp --username "$env:FEED_READ_USER" --password "$env:FEED_READ_PASSWORD" --store-password-in-clear-text --configfile NuGet.Config
+      - name: Lock files up to date
+        # 依赖版本变了（例如升级 DPVisionVersion）而 packages.lock.json 没跟着更新时，
+        # 在日志里给出可直接 git apply 的补丁（base64 + gzip），然后失败。
+        shell: pwsh
+        run: |
+          dotnet restore DP.LabelInspection.sln --force-evaluate
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+          git config core.autocrlf false
+          $patch = git diff -- '*packages.lock.json'
+          if ($patch) {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes(($patch -join "`n") + "`n")
+            $ms = New-Object System.IO.MemoryStream
+            $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress)
+            $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+            Write-Host "LOCKPATCH-BEGIN"
+            [Convert]::ToBase64String($ms.ToArray()) -split '(.{1,4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "LOCKPATCH:$_" }
+            Write-Host "LOCKPATCH-END"
+            git diff --stat -- '*packages.lock.json'
+            throw 'packages.lock.json 需要更新：本机 dotnet restore --force-evaluate 后提交，或应用上面日志里的补丁。'
+          }
       - name: Build and test
         shell: pwsh
         run: |

@@ -50,7 +50,7 @@
   <!-- DP.Vision 默认按 NuGet 包引用（包源见 NuGet.Config）；需要同时改两边源码时：
        dotnet build -p:UseLocalDPVision=true，改按 ../DP.Vision 源码引用（可用 DPVisionSourceRoot 指定其它目录）。 -->
   <PropertyGroup>
-    <DPVisionVersion>0.2.0-local.1</DPVisionVersion>
+    <DPVisionVersion>0.2.0-preview.94</DPVisionVersion>
     <UseLocalDPVision Condition="'$(UseLocalDPVision)' == ''">false</UseLocalDPVision>
     <DPVisionSourceRoot Condition="'$(DPVisionSourceRoot)' == ''">$(MSBuildThisFileDirectory)..\DP.Vision\</DPVisionSourceRoot>
   </PropertyGroup>
